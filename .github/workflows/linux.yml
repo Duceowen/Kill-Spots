@@ -25,7 +25,7 @@ jobs:
       - name: Install a virtual screen and libraries
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb libtk8.6 fonts-dejavu-core
+          sudo apt-get install -yq xvfb xdotool libtk8.6 fonts-dejavu-core
           pip install -q requests pillow
       - name: Open the panel and click through it
         run: xvfb-run -a -s "-screen 0 1280x800x24" python tests/test_panel.py shots

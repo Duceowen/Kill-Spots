@@ -54,7 +54,7 @@ def facts(spot: Spot, tab: str) -> list[tuple[str, str]]:
         top = sorted(spot.ships.items(), key=lambda x: -x[1])[:4]
         out.append(("Flying", ", ".join(f"{n} {ship}" for ship, n in top)))
     if spot.loopers:
-        out.append(("Came back", f"{spot.loopers} docked more than once in 2 hours"))
+        out.append(("Came back", f"{spot.loopers} docked twice or more"))
     if spot.deaths:
         out.append(("Ships lost", f"{spot.deaths} today"))
     return out or [("Details", "Nothing more known yet")]
@@ -83,7 +83,6 @@ class Panel:
         c.bind("<Button-1>", self.clicked)
 
         self.make_fonts()
-        self.width = self.u * 20          # EDMC stretches it if the column is wider
         c.configure(width=self.width, height=self.u * 5)
 
         saved = config.get_str("killspots_tab")
@@ -115,13 +114,25 @@ class Panel:
             return tkfont.Font(family=family, size=-max(9, round(u * size)), weight=w)
 
         self.f_title = font(display, 1.55, weight)
-        self.f_tab = font(display, 0.95, weight)
-        self.f_button = font(display, 1.0, weight)
         self.f_body = font(body, 0.84)
         self.f_bold = font(body, 0.9, "bold")
         self.f_long = font(body, 0.74, "bold")      # for names too long for f_bold
         self.f_small = font(body, 0.72)
         self.f_head = font(body, 0.62, "bold")
+
+        # Some systems, Linux above all, only have wider letters than this was drawn for.
+        # Make room for an ordinary name beside all three columns; EDMC stretches the rest.
+        needed = (self.f_bold.measure("Shinrarta Dezhra") + sum(map(self.f_head.measure, DEFAULT_COLUMNS))
+                  + u * 3.6)
+        self.width = max(u * 20, math.ceil(needed))
+
+        def shrink(size: float, words: list[str], room: float) -> tkfont.Font:
+            while size > 0.6 and sum(font(display, size, weight).measure(w) for w in words) > room:
+                size -= 0.05
+            return font(display, size, weight)
+
+        self.f_tab = shrink(0.95, [title.upper() for _, title in TABS], self.width - u * 3.0)
+        self.f_button = shrink(1.0, ["REFRESH"], u * 4.4)
 
     def palette(self) -> None:
         def rgb(name: str) -> tuple:

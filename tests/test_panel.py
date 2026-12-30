@@ -2,6 +2,7 @@
 
     python tests/test_panel.py [folder for screenshots]
 """
+import subprocess
 import sys
 import time
 import tkinter as tk
@@ -86,6 +87,12 @@ def names():
     return [spot.system for spot in panel.shown]
 
 
+# --- everything has to fit, whatever fonts this computer has
+settle(0.5)
+tabs = [z for z in panel.zones if z[4][0] == "tab"]
+assert len(tabs) == 5 and tabs[-1][2] <= panel.width, ("tabs cut off", tabs[-1], panel.width)
+assert panel.f_button.measure("REFRESH") < panel.u * 4.6, "REFRESH does not fit its button"
+
 # --- before a scan
 settle(0.5)
 assert panel.tab == "all" and any("Press SCAN" in w for w in words())
@@ -129,25 +136,54 @@ for tab, first in expected.items():
     assert panel.selected == ""
 print("tabs, rows and clipboard ok")
 
-# --- range menu, opened for real where that does not stop the script
+# --- range menu. On Linux this uses the real mouse, as closing menus is where desktops differ.
 menus = []
 make_menu = panel.range_menu
 panel.range_menu = lambda: menus.append(make_menu()) or menus[-1]
-if sys.platform == "win32":
-    tk.Menu.tk_popup = lambda self, *place: None
-click("range")
-assert menus and menus[-1].index("end") == 5
-picture("range_menu")
-menus[-1].unpost()
-menus[-1].invoke(2)
-assert store["killspots_area"] == 100 and panel.range_name() == "100 ly around you" and names() == ["Sol", "Beta"]
-click("tab", "all")
-click("range")
-menus[-1].unpost()
-menus[-1].invoke(0)
-assert store["killspots_area"] == 0 and len(scans) == 2
-print("range menu ok")
+real = sys.platform.startswith("linux")
+if not real:
+    tk.Menu.tk_popup = lambda self, *place: None        # would stop the script on Windows
 
+
+def mouse(x, y):
+    subprocess.run(["xdotool", "mousemove", str(round(x)), str(round(y)), "click", "1"], check=True)
+    settle(0.5)
+
+
+def open_menu():
+    if not real:
+        click("range")
+        return
+    zone = next(z for z in panel.zones if z[4] == ("range",))
+    mouse(canvas.winfo_rootx() + (zone[0] + zone[2]) / 2, canvas.winfo_rooty() + (zone[1] + zone[3]) / 2)
+    assert menus[-1].winfo_viewable(), "the menu did not open"
+
+
+def choose(entry):
+    menu = menus[-1]
+    if real:
+        mouse(menu.winfo_rootx() + 30, menu.winfo_rooty() + menu.yposition(entry) + 8)
+        assert not menu.winfo_viewable() and root.grab_current() is None, "the menu is still holding the mouse"
+    else:
+        menu.invoke(entry)
+
+
+open_menu()
+assert menus[-1].index("end") == 5
+picture("range_menu")
+choose(2)
+assert store["killspots_area"] == 100 and panel.range_name() == "100 ly around you" and names() == ["Sol", "Beta"]
+if real:
+    open_menu()
+    mouse(900, 700)         # click somewhere else to close it
+    assert not menus[-1].winfo_viewable() and root.grab_current() is None, "clicking away did not close the menu"
+    assert store["killspots_area"] == 100
+click("tab", "all")
+assert panel.tab == "all"
+open_menu()
+choose(0)
+assert store["killspots_area"] == 0 and len(scans) == 2
+print("range menu ok", "with the real mouse" if real else "")
 # --- settings page, scanning look, odd colours
 load.plugin_prefs(root, "x", False)
 load.prefs["area"].set("150")
@@ -157,6 +193,7 @@ engine.busy, engine.progress = True, 0.42
 panel.draw()
 settle(0.5)
 assert "42%" in words()
+picture("scanning")
 engine.busy = False
 for current in ({}, {"foreground": "nonsense"}, {"foreground": "black"}):
     colours.current = current
