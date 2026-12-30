@@ -13,7 +13,7 @@ A PvP hunting plugin for [Elite Dangerous Market Connector](https://github.com/E
 3. Unzip it there, so you end up with `plugins/KillSpots/load.py`.
 4. Restart EDMC.
 
-Made and tested on Windows with EDMC 6.1.2. There is nothing else to install.
+Made on Windows with EDMC 6.1.2. The panel is also [tested on Linux](https://github.com/Duceowen/Kill-Spots/actions/workflows/linux.yml) with every change, though not yet inside a full Linux EDMC. There is nothing else to install.
 
 ## Using it
 

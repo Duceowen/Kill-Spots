@@ -122,7 +122,7 @@ class Panel:
 
         # Some systems, Linux above all, only have wider letters than this was drawn for.
         # Make room for an ordinary name beside all three columns; EDMC stretches the rest.
-        needed = (self.f_bold.measure("Shinrarta Dezhra") + sum(map(self.f_head.measure, DEFAULT_COLUMNS))
+        needed = (self.f_bold.measure("Shinrarta Dezhra" + "here") + sum(map(self.f_head.measure, DEFAULT_COLUMNS[:2]))
                   + u * 3.6)
         self.width = max(u * 20, math.ceil(needed))
 

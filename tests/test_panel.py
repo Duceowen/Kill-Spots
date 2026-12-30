@@ -127,6 +127,7 @@ expected = {"popular": "Beta", "all": "Shinrarta Dezhra", "trade": "Beta", "engi
 for tab, first in expected.items():
     click("tab", tab)
     assert names()[0] == first, (tab, names())
+    assert ("SEEN" if tab == "live" else "1 HOUR") in words(), f"no room for the middle column on {tab}"
     click("row", first)
     assert panel.status() == f"Copied {first}" and root.clipboard_get() == first
     settle(0.2)
