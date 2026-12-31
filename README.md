@@ -23,6 +23,8 @@ A PvP hunting plugin for [Elite Dangerous Market Connector](https://github.com/E
 
 Made on Windows with EDMC 6.1.2. The panel is also [tested on Linux](https://github.com/Duceowen/Kill-Spots/actions/workflows/linux.yml) with every change, though not yet inside a full Linux EDMC. There is nothing else to install.
 
+Want everything at once? Get the **[EDMC Megapack](https://github.com/Duceowen/EDMC-Megapack)**: this plugin and four more in one download.
+
 ## Using it
 
 It scans by itself when EDMC starts, unless the last scan is less than half an hour old. You can turn that off in the settings. Press **SCAN** any time for fresh results. The whole bubble takes about a minute and a half, smaller ranges are quicker. Scanning again within half an hour only takes a few seconds, as long as the range and trade filters are the same.
@@ -44,7 +46,8 @@ It scans by itself when EDMC starts, unless the last scan is less than half an h
 - **Closed or crashed?** The last scan is saved and comes back when EDMC starts, for up to a day. The line under the title says how old it is.
 - The trade filters, and a system to search around instead of yourself, are in **File > Settings > Kill Spots**.
 
-## Good to know
+<details>
+<summary><b>Good to know</b></summary>
 
 - **It counts ships, it does not follow people.** The live feed scrambles player IDs on purpose and changes them every 3 minutes. The plugin only uses them to catch the same arrival being reported twice and to count how many pilots it hears in a minute. It never shows or saves them.
 - **"1 hour" and Live count arrivals, not different people.** Someone who leaves and comes back counts again.
@@ -53,14 +56,19 @@ It scans by itself when EDMC starts, unless the last scan is less than half an h
 - **Not every system is checked.** It looks at engineers, a few known hubs, the best trade loops and wherever the live feed is busiest.
 - "Traders" means Type-6 to Type-9, Panther Clipper and Imperial Cutter, whatever they are really up to.
 
-## What it sends
+</details>
+
+<details>
+<summary><b>What it sends</b></summary>
 
 A scan asks [Ardent](https://ardent-insight.com) for market prices around the system you are searching from (Sol for the whole bubble) and [EDSM](https://www.edsm.net) for traffic in the systems it is checking. It also asks Steam how many people are playing and Frontier's status page whether the game servers are up. The live feed only listens. Your commander name is never sent by this plugin.
 
 Results are saved on your own computer only, as `killspots-saved.json` in EDMC's data folder. The file holds system names, counts and trade loops, with no player IDs. You can delete it at any time while EDMC is closed.
 
+</details>
+
 ## Thanks
 
 Data comes from [Ardent Insight](https://ardent-insight.com), [EDSM](https://www.edsm.net), [EDDN](https://github.com/EDCD/EDDN) and Steam, and from every commander who shares theirs.
 
-Kill Spots is a fan project, not affiliated with or endorsed by Frontier Developments. MIT licensed.
+Kill Spots is a fan project, not affiliated with or endorsed by Frontier Developments. [MIT](LICENSE) licensed.
