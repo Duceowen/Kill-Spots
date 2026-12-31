@@ -45,7 +45,11 @@ listen = core.Live.start
 core.Live.start = lambda self: None         # no network while clicking around
 ask_steam = core.Engine._load_players
 core.Engine._load_players = lambda self: None
+ask_frontier = core.Engine._load_server
+core.Engine._load_server = lambda self: None
 
+startup, hud.BOOT = hud.BOOT, 0                # the startup screen has its own test further down
+store["killspots_auto"] = False
 root = tk.Tk()
 root.geometry("+20+20")
 root.configure(background="grey4")
@@ -106,11 +110,11 @@ click("press")
 assert len(scans) == 1 and scans[0].radius == 0
 
 # --- player count: hidden until known
-assert "PLAYING NOW" not in words()
+assert "on Steam Launcher" not in words()
 engine.players = 3082
 engine.version += 1
 settle(1.2)
-assert "PLAYING NOW" in words() and "3,082" in words()
+assert "on Steam Launcher" in words() and "3,082" in words()
 
 # --- made-up results
 now = time.time()
@@ -215,6 +219,49 @@ for current in ({}, {"foreground": "nonsense"}, {"foreground": "black"}):
     panel.draw()
 print("settings, scan animation and colours ok")
 
+# --- pilots heard: a whole minute first, and the 3 minute ID change must not inflate it
+ears = core.Live()
+assert ears.pilots(6000) is None
+ears.connected, ears.heard_from = True, 6000
+for minute, ids in enumerate(("abc", "abcxyz", "xyz", "q")):       # everyone gets a new ID in the second minute
+    for i in ids:
+        ears.hear(b'{"header": {"uploaderID": "%s"}}' % i.encode(), 6000 + minute * 60 + 5)
+assert [ears.pilots(t) for t in (6050, 6070, 6130, 6190)] == [None, 3, 3, 3]
+assert ears.pilots(6600) == 0, "a silent feed means nobody is heard"
+ears.connected, ears.lost_at = False, 6190
+assert ears.pilots(6195) == 3 and ears.pilots(6230) is None
+live.pilots = lambda: 104
+settle(1.2)
+assert "104" in words() and "pilots heard live" in words(), "no room for the pilot count"
+click("tab", "all")
+picture("counts")
+
+# --- server status: shown only while something is wrong
+def frontier(answer):
+    reply = types.SimpleNamespace(raise_for_status=lambda: None, json=lambda: answer)
+    real_get, core.requests.get = core.requests.get, lambda *a, **k: reply
+    engine.server_due = 0
+    ask_frontier(engine)
+    core.requests.get = real_get
+    settle(1.2)
+
+
+kept, live.events = live.events, type(live.events)()
+click("tab", "live")
+frontier({"status": "Maintenance", "message": "", "code": 0})
+assert "SERVERS DOWN" in words() and any(w.startswith("Maintenance") for w in words())
+assert "Replacing hamster..." in words() and canvas.find_withtag("hamster"), "no hamster, or no room for the text"
+assert any("servers are down" in w for w in words())
+picture("maintenance")
+for answer in ({"status": "Good", "message": "", "code": 1}, {"odd": 1}, None):
+    engine.server = "Maintenance"
+    frontier(answer)
+    assert engine.server == "" and "SERVERS DOWN" not in words(), answer
+live.events = kept
+engine.server_due = 0
+ask_frontier(engine)
+print("game servers:", engine.server or "nothing wrong reported")
+
 # --- a failed Steam lookup keeps a recent answer, drops an old one and never raises
 get, core.requests.get = core.requests.get, lambda *a, **k: (_ for _ in ()).throw(core.requests.ConnectionError())
 for age, left in ((60, 3082), (7200, None)):
@@ -225,6 +272,70 @@ core.requests.get = get
 engine.players_due = 0
 ask_steam(engine)
 print("steam:", f"{engine.players:,} playing" if engine.players else "not reachable from here")
+
+# --- startup screen, then one scan by itself
+def fresh_panel(auto=True):
+    store["killspots_auto"] = auto
+    new = hud.Panel(root, engine, load.load_settings)
+    new.frame.configure(background="grey4")
+    new.canvas.configure(background="grey4")
+    new.frame.pack(padx=8, pady=8)
+    return new
+
+
+def text_on(new):
+    return [new.canvas.itemcget(i, "text") for i in new.canvas.find_all() if new.canvas.type(i) == "text"]
+
+
+panel.frame.pack_forget()
+kept, store["killspots_area"], hud.BOOT = (engine.sections, engine.scanned_at), 0, startup
+engine.sections, engine.scanned_at, engine.server_known = {}, 0.0, True
+scans.clear()
+store["killspots_tab"] = "all"
+new = fresh_panel()
+settle(startup - 0.6)
+assert "Live feed" in text_on(new) and "NONE SAVED" in text_on(new) and any("INITIALIZING" in w for w in text_on(new))
+for i in new.canvas.find_all():
+    x0, _, x1, _ = new.canvas.bbox(i)
+    assert x0 >= -3 and x1 <= new.width + 3, ("startup screen too wide", new.canvas.type(i), x0, x1)
+panel, whole = new, panel
+picture("startup")
+settle(2)
+assert len(scans) == 1 and scans[0].radius == 0, "it should scan once by itself"
+engine.busy, engine.progress = True, 0.55
+new.draw()
+assert "25%" in text_on(new) and "READY" in text_on(new) and any("ACQUIRING" in w for w in text_on(new))
+picture("acquiring")
+engine.busy, (engine.sections, engine.scanned_at) = False, kept
+new.draw()
+assert names(), "the results should replace the startup screen"
+new.frame.destroy()
+hud.BOOT = 30
+panel = fresh_panel(auto=False)
+canvas_before, canvas = canvas, panel.canvas
+settle(0.3)
+assert not names()
+click("tab", "popular")
+assert names(), "a click should skip the startup screen"
+panel.frame.destroy()
+canvas, hud.BOOT = canvas_before, 0
+for auto, scanned, expect in ((True, time.time(), 1), (False, 0.0, 1), (True, time.time() - 7200, 2)):
+    engine.scanned_at, engine.scanned_range = scanned, 0
+    other = fresh_panel(auto)
+    settle(1.3)
+    assert len(scans) == expect, (auto, scanned, len(scans))
+    other.frame.destroy()
+store["killspots_area"], hud.Where.system = 100, ""
+other = fresh_panel()
+settle(1.3)
+assert len(scans) == 2, "it must wait until it knows where you are"
+hud.Where.system = "Sol"
+settle(1.3)
+assert len(scans) == 3 and scans[-1].centre == "Sol"
+other.frame.destroy()
+engine.scanned_at, panel = kept[1], whole
+panel.frame.pack(padx=8, pady=8)
+print("startup screen and first scan ok")
 
 # --- results come back after a crash, and a damaged file is ignored
 engine.routes, engine.traffic_due = [route], dict.fromkeys(engine.traffic, now + 60)

@@ -10,10 +10,11 @@ from typing import Callable
 from config import config
 from theme import theme
 
-from killspots_core import BUBBLE, LIVE_NOW, Engine, Settings, Spot
+from killspots_core import BUBBLE, LIVE_NOW, PRICES_TTL, Engine, Settings, Spot
 from killspots_places import ENGINEERS
 
 ROWS = 5
+BOOT = 3.5                  # seconds the startup screen stays up
 WHOLE = "Whole bubble"
 RANGES = (50, 100, 150, 200, 300)       # ly, offered besides the whole bubble
 TABS = (("all", "All"), ("popular", "Popular"), ("trade", "Trade"), ("engineers", "Engineers"), ("live", "Live"))
@@ -94,6 +95,9 @@ class Panel:
         self.hot: tuple | None = None
         self.angle = 90.0
         self.last_look: tuple = ()
+        self.wheel: tuple | None = None     # middle of the hamster wheel while it is on show
+        self.born, self.boot_drawn = time.time(), False
+        self.auto_scan = config.get_bool("killspots_auto", default=True)
         self.tick()
         self.spin()
 
@@ -131,6 +135,8 @@ class Panel:
 
         self.f_tab = shrink(0.95, [title.upper() for _, title in TABS], self.width - u * 3.0)
         self.f_button = shrink(1.0, ["REFRESH"], u * 4.4)
+        self.f_banner = shrink(1.5, ["SERVER TROUBLE"], self.width - u * 6)
+        self.f_boot = shrink(1.35, ["ACQUIRING TARGETS_"], self.width - u * 1.5)
 
     def palette(self) -> None:
         def rgb(name: str) -> tuple:
@@ -146,6 +152,9 @@ class Panel:
             fore = (0, 0, 0)
         dark = sum(back) < 384
         hot = (255, 74, 28) if dark else (200, 52, 10)
+        if self.engine.server:              # gloomy colours while there is nobody to hunt
+            hot = (104, 146, 214) if dark else (52, 88, 150)
+            fore = tuple(round(f * 0.35 + g * 0.65) for f, g in zip(fore, (150, 166, 190) if dark else (70, 80, 100)))
         self.bg, self.fg, self.accent = mix(back, back, 1), mix(fore, fore, 1), mix(hot, hot, 1)
         self.dim = mix(fore, back, 0.74 if dark else 0.72)
         self.faint = mix(fore, back, 0.22)
@@ -179,6 +188,7 @@ class Panel:
         self.canvas.delete("all")
         self.zones = []
         y = self.draw_header()
+        y = self.draw_server(y)
         y = self.draw_tabs(y)
         y = self.draw_rows(y)
         y = self.draw_players(y)
@@ -245,12 +255,15 @@ class Panel:
     def draw_reticle(self) -> None:
         c, u = self.canvas, self.u
         c.delete("reticle")
+        if self.engine.server:
+            self.draw_sad_face()
+            return
         cx, cy, r = u * 1.3, u * 1.35, u * 1.0
         line = max(2, u // 7)
         busy = self.engine.busy
         tag = {"tags": "reticle"}
         for i in range(4):
-            start = (self.angle if busy else 0) + i * 90 + 18
+            start = (self.angle if busy or self.booting() else 0) + i * 90 + 18
             c.create_arc(cx - r, cy - r, cx + r, cy + r, start=start, extent=54, style=tk.ARC,
                          outline=self.accent, width=line, **tag)
         inner = r * 0.52
@@ -281,7 +294,9 @@ class Panel:
     def draw_rows(self, y: float) -> float:
         c, u, w = self.canvas, self.u, self.width
         spots = self.live_list if self.tab == "live" else self.engine.sections.get(self.tab, [])
-        self.shown = spots[:ROWS]
+        self.shown = [] if self.booting() else spots[:ROWS]
+        if self.booting() or (self.engine.busy and not self.shown and self.tab != "live"):
+            return self.draw_startup(y)
         if not self.shown:
             c.create_text(u * 0.3, y + u * 1.0, text=self.fit(self.empty_text(), self.f_body, w - u * 0.6),
                           font=self.f_body, fill=self.dim, anchor=tk.W)
@@ -343,6 +358,55 @@ class Panel:
                 y = self.draw_facts(spot, y)
         return y + u * 0.3
 
+    def booting(self) -> bool:
+        return time.time() < self.born + BOOT
+
+    def checks(self) -> list[tuple[str, str, bool]]:
+        """What the startup screen reports: name, state, and whether it is ready."""
+        e = self.engine
+        prices, traffic = min(1.0, e.progress / 0.4), max(0.0, (e.progress - 0.4) / 0.6)
+
+        def stage(share: float, started: bool) -> str:
+            return "ready" if share >= 1 else f"{share:.0%}" if e.busy and started else "standing by"
+
+        return [
+            ("Live feed", "online" if e.live.connected else "connecting", e.live.connected),
+            ("Game servers", e.server.lower() or ("online" if e.server_known else "checking"),
+             e.server_known and not e.server),
+            ("Last scan", self.age() if e.scanned_at else "none saved", bool(e.scanned_at)),
+            ("Market prices", stage(prices, True), prices >= 1),
+            ("Ship traffic", stage(traffic, prices >= 1), traffic >= 1),
+        ]
+
+    def draw_startup(self, y: float) -> float:
+        c, u, w = self.canvas, self.u, self.width
+        booting, since = self.booting(), time.time() - self.born
+        pad = u * 0.5
+        title = "INITIALIZING" if booting else "ACQUIRING TARGETS"
+        letters = title[:int(since * 14) + 1] if booting else title        # typed out
+        cursor = "_" if since * 2 % 1 < 0.6 else ""
+        c.create_text(pad, y + u * 1.1, text=letters + cursor, font=self.f_boot, fill=self.accent, anchor=tk.W)
+        y += u * 2.1
+        for i, (name, state, ready) in enumerate(self.checks()):
+            if not booting or since > 0.7 + i * 0.4:
+                mid = y + u * 0.55
+                c.create_text(pad, mid, text=name, font=self.f_body, fill=self.dim, anchor=tk.W)
+                c.create_text(w - pad, mid, text=state.upper(), font=self.f_head,
+                              fill=self.fg if ready else self.accent, anchor=tk.E)
+                x0 = pad + self.f_body.measure(name) + u * 0.4
+                x1 = w - pad - self.f_head.measure(state.upper()) - u * 0.4
+                if x1 > x0:
+                    c.create_line(x0, mid + u * 0.2, x1, mid + u * 0.2, fill=self.faint, dash=(1, 4))
+            y += u * 1.15
+        # A row of blocks that fills up.
+        share = since / BOOT if booting else self.engine.progress
+        y, blocks = y + u * 0.35, 28
+        step = (w - pad * 2) / blocks
+        for i in range(blocks):
+            c.create_rectangle(pad + i * step, y, pad + (i + 0.72) * step, y + u * 0.55, outline="",
+                               fill=self.accent if i < share * blocks else self.faint)
+        return y + u * 1.1
+
     def draw_facts(self, spot: Spot, y: float) -> float:
         c, u, w = self.canvas, self.u, self.width
         rows = facts(spot, self.tab)
@@ -360,19 +424,106 @@ class Panel:
         c.create_rectangle(0, top, max(2, u * 0.16), y, fill=self.accent, outline="")
         return y
 
+    def draw_server(self, y: float) -> float:
+        """Big banner, only there while Frontier reports a problem."""
+        c, u, w, e = self.canvas, self.u, self.width, self.engine
+        self.wheel = None
+        if not e.server:
+            return y
+        tall = u * (4.6 if e.server_down else 3.0)
+        c.create_rectangle(0, y, w, y + tall, fill=self.accent, outline="")
+        if e.server_down:
+            self.wheel = (u * 2.7, y + u * 2.15)
+            self.draw_hamster()
+            left = u * 5.2
+            lines = [("SERVERS DOWN", self.f_banner, 1.2), ("Replacing hamster...", self.f_bold, 2.55),
+                     (f"{e.server}. Nobody to hunt.", self.f_small, 3.6)]
+        else:
+            left = u * 0.5
+            lines = [("SERVER TROUBLE", self.f_banner, 1.05), (e.server, self.f_body, 2.3)]
+        for text, font, down in lines:
+            c.create_text((left + w) / 2, y + u * down, text=self.fit(text, font, w - left - u * 0.4), font=font,
+                          fill=self.bg)
+        return y + tall + u * 0.2
+
+    def draw_hamster(self) -> None:
+        """It ran as long as it could. The wheel is still rocking a little."""
+        if not self.wheel:
+            return
+        c, u, (cx, cy) = self.canvas, self.u, self.wheel
+        c.delete("hamster")
+        r, tilt = u * 1.8, math.sin(time.time() * 1.6) * 0.16
+        cos, sin = math.cos(tilt), math.sin(tilt)
+        thin, thick = max(1, u // 14), max(2, u // 7)
+        tag = {"tags": "hamster"}
+        fur, belly, pink = "#c98a4b", "#f6dfbd", "#ef8f9c"
+
+        def at(x: float, y: float) -> tuple[float, float]:
+            return cx + (x * cos - y * sin) * r, cy + (x * sin + y * cos) * r
+
+        def line(*points, fill: str, width: int = thin) -> None:
+            c.create_line(*[v for p in points for v in at(*p)], fill=fill, width=width, capstyle=tk.ROUND, **tag)
+
+        def blob(x: float, y: float, rx: float, ry: float, fill: str) -> None:
+            ring = [at(x + rx * math.cos(k * math.pi / 8), y + ry * math.sin(k * math.pi / 8)) for k in range(16)]
+            c.create_polygon(*[v for p in ring for v in p], fill=fill, outline=self.bg, width=thin, smooth=True, **tag)
+
+        for side in (-1, 1):                    # the stand stays still
+            c.create_line(cx, cy, cx + side * r * 0.75, cy + r * 1.26, fill=self.bg, width=thick, **tag)
+        for k in range(4):
+            x, y = math.cos(k * math.pi / 4) * 0.96, math.sin(k * math.pi / 4) * 0.96
+            line((-x, -y), (x, y), fill=self.bg)
+        c.create_oval(cx - r, cy - r, cx + r, cy + r, outline=self.bg, width=thick, **tag)
+        for x, lean in ((-0.08, -0.07), (0.08, 0.04), (0.34, -0.04), (0.48, 0.08)):       # legs in the air
+            line((x, 0.4), (x + lean, 0.06), fill=self.bg, width=thick + 2 * thin)
+            line((x, 0.4), (x + lean, 0.06), fill=pink, width=thick)
+        blob(0.66, 0.5, 0.08, 0.07, pink)                                               # tail
+        blob(0.18, 0.53, 0.47, 0.27, fur)
+        blob(0.18, 0.43, 0.33, 0.14, belly)
+        blob(-0.38, 0.74, 0.1, 0.09, pink)                                              # ear
+        blob(-0.44, 0.5, 0.25, 0.23, fur)
+        line((-0.63, 0.4), (-0.72, 0.27), fill=pink, width=thick)                       # tongue
+        blob(-0.67, 0.47, 0.05, 0.05, pink)                                             # nose
+        for k in (-1, 1):                                                               # X for an eye
+            line((-0.51, 0.5 - 0.075 * k), (-0.36, 0.5 + 0.075 * k), fill=self.bg, width=max(thin + 1, thick - 1))
+    def draw_sad_face(self) -> None:
+        c, u = self.canvas, self.u
+        cx, cy, r = u * 1.3, u * 1.35, u * 1.1
+        line = max(2, u // 7)
+        c.create_oval(cx - r, cy - r, cx + r, cy + r, outline=self.accent, width=line, tags="reticle")
+        for side in (-1, 1):
+            x, y, dot = cx + side * r * 0.38, cy - r * 0.12, max(1.5, u * 0.13)
+            c.create_oval(x - dot, y - dot, x + dot, y + dot, fill=self.fg, outline="", tags="reticle")
+            c.create_line(x - side * r * 0.16, y - r * 0.42, x + side * r * 0.24, y - r * 0.24, fill=self.fg,
+                          width=max(1, u // 10), tags="reticle")
+        c.create_arc(cx - r * 0.45, cy + r * 0.28, cx + r * 0.45, cy + r * 1.0, start=25, extent=130, style=tk.ARC,
+                     outline=self.fg, width=line, tags="reticle")
+        fall = time.time() / 2.4 % 1            # one tear every couple of seconds
+        x, y, drop = cx + r * 0.42, cy + r * (0.12 + 0.62 * fall), u * 0.13
+        c.create_polygon(x, y - drop * 2, x + drop, y, x, y + drop, x - drop, y, smooth=True, fill=self.accent,
+                         outline="", tags="reticle")
     def draw_players(self, y: float) -> float:
-        """Steam is the only launcher that publishes a count, so say that it is Steam's."""
-        c, u, w, players = self.canvas, self.u, self.width, self.engine.players
-        if players is None:
+        """Steam's count on the left, pilots heard on the live feed on the right."""
+        c, u, w = self.canvas, self.u, self.width
+        steam, pilots = self.engine.players, self.engine.live.pilots()
+        if steam is None and pilots is None:
             return y
         c.create_line(0, y + 1, w, y + 1, fill=self.faint, width=max(1, u // 14))
-        mid, x = y + u * 0.75, w - u * 0.35
-        c.create_text(u * 0.35, mid, text="PLAYING NOW", font=self.f_head, fill=self.dim, anchor=tk.W)
-        c.create_text(x, mid, text="on Steam", font=self.f_small, fill=self.dim, anchor=tk.E)
-        x -= self.f_small.measure("on Steam") + u * 0.3
-        c.create_text(x, mid, text=f"{players:,}", font=self.f_bold, fill=self.fg, anchor=tk.E)
+        mid, x, end = y + u * 0.75, u * 0.35, w - u * 0.35
+        if steam is not None:
+            count = f"{steam:,}"
+            c.create_text(x, mid, text=count, font=self.f_bold, fill=self.fg, anchor=tk.W)
+            x += self.f_bold.measure(count) + u * 0.3
+            c.create_text(x, mid, text="on Steam Launcher", font=self.f_small, fill=self.dim, anchor=tk.W)
+            x += self.f_small.measure("on Steam Launcher") + u * 0.6
+        if pilots is not None:
+            count = f"{pilots:,}"
+            room = end - x - self.f_bold.measure(count) - u * 0.3
+            label = next((t for t in ("pilots heard live", "heard live") if self.f_small.measure(t) <= room), "live")
+            c.create_text(end, mid, text=label, font=self.f_small, fill=self.dim, anchor=tk.E)
+            c.create_text(end - self.f_small.measure(label) - u * 0.3, mid, text=count, font=self.f_bold,
+                          fill=self.fg, anchor=tk.E)
         return y + u * 1.4
-
     # ------------------------------------------------------------- text
 
     def button_state(self) -> tuple[str, tuple | None]:
@@ -394,9 +545,12 @@ class Panel:
         elif e.scanned_range != self.settings().radius:
             text = "range changed, press Scan"
         else:
-            ago = int((time.time() - e.scanned_at) / 60)
-            text = f"scanned {ago // 60} h ago" if ago >= 60 else f"scanned {ago} min ago" if ago else "scanned just now"
+            text = "scanned " + self.age()
         return text if e.live.connected else text + " (live feed offline)"
+
+    def age(self) -> str:
+        ago = int((time.time() - self.engine.scanned_at) / 60)
+        return f"{ago // 60} h ago" if ago >= 60 else f"{ago} min ago" if ago else "just now"
 
     def range_name(self) -> str:
         cfg = self.settings()
@@ -405,9 +559,9 @@ class Panel:
     def empty_text(self) -> str:
         e = self.engine
         if self.tab == "live" and self.live_centre():
+            if e.server:
+                return "Elite's servers are down, so nobody is flying."
             return "Nobody seen yet. The feed fills up while EDMC is open."
-        if e.busy:
-            return "Hunting for targets..."
         if not e.scanned_at:
             return "Press SCAN to find where everyone is."
         return {"engineers": "No engineers in range.", "trade": "No good routes in range."}.get(
@@ -439,6 +593,7 @@ class Panel:
         action = self.zone_at(event.x, event.y)
         if not action:
             return
+        self.born = min(self.born, time.time() - BOOT)      # a click skips the startup screen
         if action[0] == "tab":
             self.show(action[1])
         elif action[0] == "range":
@@ -527,20 +682,45 @@ class Panel:
         """Once a second, redraw if anything on show has changed."""
         if config.shutting_down:
             return
+        if self.auto_scan and time.time() > self.born + BOOT * 0.6:
+            self.first_scan()
         if self.tab == "live" and time.time() - self.live_at > 60:
             self.load_live()
         look = (self.engine.version, self.status(), self.range_name(), self.button_state(), self.live_at, Where.pos,
+                self.engine.live.pilots(),
                 self.canvas["background"], (getattr(theme, "current", None) or {}).get("foreground"))
         if look != self.last_look:
             self.last_look = look
             self.draw()
         self.frame.after(1000, self.tick)
 
+    def first_scan(self) -> None:
+        """Scan by itself once after EDMC starts, unless the saved results are still fresh."""
+        e, cfg = self.engine, self.settings()
+        cfg.centre = cfg.centre or Where.system
+        if cfg.radius and not cfg.centre and not e.busy:
+            return                      # not known where the player is yet, so look again in a second
+        self.auto_scan = False
+        fresh = e.scanned_range == cfg.radius and time.time() < e.scanned_at + PRICES_TTL
+        if not e.busy and not fresh:
+            e.scan(cfg)
+
     def spin(self) -> None:
-        """Turn the reticle while a scan runs."""
+        """Turn the reticle while a scan runs, and animate the startup screen."""
         if config.shutting_down:
             return
+        if self.booting():
+            self.angle = (self.angle - 9) % 360
+            self.draw()
+            self.boot_drawn = True
+            self.frame.after(60, self.spin)
+            return
+        if self.boot_drawn:             # startup is over, so show the normal panel
+            self.boot_drawn = False
+            self.draw()
         if self.engine.busy:
             self.angle = (self.angle - 7) % 360
+        if self.engine.busy or self.engine.server:
             self.draw_reticle()
-        self.frame.after(50 if self.engine.busy else 300, self.spin)
+            self.draw_hamster()
+        self.frame.after(50 if self.engine.busy else 100 if self.engine.server else 300, self.spin)

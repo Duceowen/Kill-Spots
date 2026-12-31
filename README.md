@@ -2,7 +2,15 @@
 
 A PvP hunting plugin for [Elite Dangerous Market Connector](https://github.com/EDCD/EDMarketConnector). It shows which systems other players are flying to, so you know where to go looking for a fight.
 
-![Kill Spots in EDMC](docs/kill-spots.png)
+![Kill Spots](docs/thumbnail.png)
+
+## Screenshots
+
+| Busiest systems | Trade loops | Servers down |
+|:---:|:---:|:---:|
+| <img src="docs/all.png" width="270" alt="All tab with one system opened"> | <img src="docs/trade.png" width="270" alt="Trade tab with a trade loop opened"> | <img src="docs/servers-down.png" width="270" alt="Gloomy panel while the game servers are down"> |
+| **Starting up** | **Live arrivals** | **Matches your EDMC colours** |
+| <img src="docs/startup.png" width="270" alt="Startup screen saying INITIALIZING"> | <img src="docs/live.png" width="270" alt="Live tab"> | <img src="docs/green.png" width="270" alt="Popular tab in green"> |
 
 *Pictures use example data.*
 
@@ -17,7 +25,7 @@ Made on Windows with EDMC 6.1.2. The panel is also [tested on Linux](https://git
 
 ## Using it
 
-Press **SCAN**. The whole bubble takes about a minute and a half, smaller ranges are quicker. Scanning again within half an hour only takes a few seconds, as long as the range and trade filters are the same.
+It scans by itself when EDMC starts, unless the last scan is less than half an hour old. You can turn that off in the settings. Press **SCAN** any time for fresh results. The whole bubble takes about a minute and a half, smaller ranges are quicker. Scanning again within half an hour only takes a few seconds, as long as the range and trade filters are the same.
 
 | Tab | What it shows | Sorted by |
 |---|---|---|
@@ -30,13 +38,15 @@ Press **SCAN**. The whole bubble takes about a minute and a half, smaller ranges
 - **Click a system** to copy its name and open the details: security, what people are flying, ships lost today and, on the Trade tab, which station to watch and what they carry.
 - **Click the range** under the title to pick the whole bubble or 50 to 300 ly around you.
 - **Live** fills up while EDMC is open, so give it a few minutes. It needs no scan.
-- **Playing now** is how many people have the game open through Steam, updated every 10 minutes. Epic and Frontier's own launcher publish no count, so the real number is higher.
+- **On Steam Launcher** is how many people have the game open through Steam, updated every 10 minutes. That includes anyone sitting at the menu, so it does not drop to zero when the servers are down. Epic and Frontier's own launcher publish no count, so the real number is higher.
+- **Servers down?** The whole panel goes gloomy, with a big banner, a sad face and a hamster that did its best, until Frontier says the game is back. It checks every 2 minutes.
+- **Pilots heard live** is how many different pilots the live feed hears in a minute, from every launcher. These people are really in the game, but it only hears those running tools like EDMC, so it is far below the true number. It appears a minute or two after EDMC starts.
 - **Closed or crashed?** The last scan is saved and comes back when EDMC starts, for up to a day. The line under the title says how old it is.
 - The trade filters, and a system to search around instead of yourself, are in **File > Settings > Kill Spots**.
 
 ## Good to know
 
-- **It counts ships, it does not follow people.** The live feed scrambles player IDs on purpose and changes them every 3 minutes. The plugin only uses them to catch the same arrival being reported twice, and never shows or saves them.
+- **It counts ships, it does not follow people.** The live feed scrambles player IDs on purpose and changes them every 3 minutes. The plugin only uses them to catch the same arrival being reported twice and to count how many pilots it hears in a minute. It never shows or saves them.
 - **"1 hour" and Live count arrivals, not different people.** Someone who leaves and comes back counts again.
 - **It cannot see Open, Solo or Private Group.** A busy system can still look empty to you.
 - **Counts run low.** Only players running tools like EDMC show up. Compare systems with each other rather than reading the numbers as totals.
@@ -45,7 +55,7 @@ Press **SCAN**. The whole bubble takes about a minute and a half, smaller ranges
 
 ## What it sends
 
-A scan asks [Ardent](https://ardent-insight.com) for market prices around the system you are searching from (Sol for the whole bubble) and [EDSM](https://www.edsm.net) for traffic in the systems it is checking. It also asks Steam how many people are playing. The live feed only listens. Your commander name is never sent by this plugin.
+A scan asks [Ardent](https://ardent-insight.com) for market prices around the system you are searching from (Sol for the whole bubble) and [EDSM](https://www.edsm.net) for traffic in the systems it is checking. It also asks Steam how many people are playing and Frontier's status page whether the game servers are up. The live feed only listens. Your commander name is never sent by this plugin.
 
 Results are saved on your own computer only, as `killspots-saved.json` in EDMC's data folder. The file holds system names, counts and trade loops, with no player IDs. You can delete it at any time while EDMC is closed.
 

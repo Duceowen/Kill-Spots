@@ -84,6 +84,9 @@ def plugin_prefs(parent, cmdr, is_beta):
     prefs["surface"] = tk.BooleanVar(value=cfg.surface)
     nb.Checkbutton(frame, text="Use surface stations", variable=prefs["surface"]).grid(
         row=len(FIELDS) + 2, column=0, columnspan=2, padx=10, pady=3, sticky=tk.W)
+    prefs["auto"] = tk.BooleanVar(value=config.get_bool("killspots_auto", default=True))
+    nb.Checkbutton(frame, text="Scan when EDMC starts", variable=prefs["auto"]).grid(
+        row=len(FIELDS) + 3, column=0, columnspan=2, padx=10, pady=3, sticky=tk.W)
     return frame
 
 
@@ -96,3 +99,4 @@ def prefs_changed(cmdr, is_beta) -> None:
     for key, _, _ in FIELDS:
         config.set(f"killspots_{key}", int(prefs[key].get()))
     config.set("killspots_surface", bool(prefs["surface"].get()))
+    config.set("killspots_auto", bool(prefs["auto"].get()))

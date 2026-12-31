@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import socket
 import threading
 import time
@@ -49,7 +50,10 @@ TRAFFIC_TTL = 1800
 PRICES_TTL = 1800         # a repeat scan with the same settings reuses prices this fresh
 SAVED_KEEP = 24 * 3600    # do not bring back a scan older than this after a restart
 SAVE_FORMAT = 1
+SENDER = re.compile(rb'"uploaderID"\s*:\s*"([^"]+)"')
 RETRY_AFTER = 300         # try a failed traffic lookup again after this long
+SERVER = "https://ed-server-status.orerve.net/"       # Frontier's own status page
+SERVER_EVERY = 120
 PLAYERS_EVERY = 600       # how often to ask Steam how many people are playing
 PLAYERS_KEEP = 1800       # stop showing the last answer when it gets this old
 EDSM_GAP = 1.0            # EDSM refuses more than about 10 quick requests in a row
@@ -120,6 +124,9 @@ class Live:
         self.mine: set = set()              # (timestamp, event) from our own journal
         self.my_ids: set = set()
         self.connected = False
+        self.lost_at = 0.0                  # when the connection last dropped
+        self.heard: dict[int, set] = {}     # minute -> senders of anything at all, last few minutes only
+        self.heard_from = 0.0
         self.started = 0.0
         self.stopping = threading.Event()
         self.sock: socket.socket | None = None
@@ -150,7 +157,8 @@ class Live:
             except Exception:     # network trouble or an odd frame: reconnect
                 pass
             wait = 5 if self.connected else min(wait * 2, 300)
-            self.connected = False
+            if self.connected:
+                self.connected, self.lost_at = False, time.time()
             self.stopping.wait(wait)
 
     def _read(self, n: int) -> bytes:
@@ -184,6 +192,8 @@ class Live:
             self._frame()
             sock.sendall(b"\x00\x01\x01")          # subscribe to everything
             self.connected = True
+            if time.time() > self.lost_at + 15:         # a quick reconnect does not restart the count
+                self.heard_from = time.time()
             self.started = self.started or time.time()
             while not self.stopping.is_set():
                 flags, data = self._frame()
@@ -193,10 +203,34 @@ class Live:
                     continue
                 try:
                     raw = zlib.decompress(data)
+                    self.hear(raw, time.time())
                     if b"FSDJump" in raw or b"Docked" in raw:
                         self.handle(json.loads(raw))
                 except (zlib.error, ValueError, KeyError, TypeError):
                     continue
+
+    def hear(self, raw: bytes, now: float) -> None:
+        found = SENDER.search(raw)
+        if found:
+            minute = int(now // 60)
+            with self.lock:
+                self.heard.setdefault(minute, set()).add(found[1])
+                for old in [m for m in self.heard if m < minute - 3]:
+                    del self.heard[old]
+
+    def pilots(self, now: float | None = None) -> int | None:
+        """Different pilots heard in a minute, None until a whole minute has been heard.
+
+        IDs change every 3 minutes, which counts people twice in the minute it happens.
+        The middle of the last three minutes leaves that minute out.
+        """
+        now = now or time.time()
+        if not self.heard_from or (not self.connected and now > self.lost_at + 30):
+            return None
+        this = int(now // 60)
+        with self.lock:
+            counts = sorted(len(self.heard.get(m, ())) for m in range(this - 3, this) if m * 60 >= self.heard_from)
+        return counts[(len(counts) - 1) // 2] if counts else None
 
     def handle(self, packet: dict, now: float | None = None) -> None:
         if not packet["$schemaRef"].endswith("/journal/1"):
@@ -411,6 +445,10 @@ class Engine:
         self.prices_complete = False
         self.traffic: dict[str, dict] = {}
         self.traffic_due: dict[str, float] = {}
+        self.server = ""                # what is wrong with the game servers, empty = fine or not known
+        self.server_down = False
+        self.server_known = False       # has the status page answered yet
+        self.server_due = 0.0
         self.players: int | None = None         # in the game through Steam, None = not known
         self.players_at = 0.0
         self.players_due = 0.0
@@ -529,6 +567,7 @@ class Engine:
 
     def _run(self) -> None:
         while not self.stopping.is_set():
+            self._load_server()
             self._load_players()
             self.wake.wait(60)
             self.wake.clear()
@@ -551,6 +590,25 @@ class Engine:
                     self.busy = False
                     self.version += 1
                 self._save()
+
+    def _load_server(self) -> None:
+        """Frontier answers {"status": "Good", "code": 1} or {"status": "Maintenance", "code": 0}."""
+        now, before = time.time(), (self.server, self.server_known)
+        if now < self.server_due:
+            return
+        self.server_due = now + SERVER_EVERY
+        try:
+            reply = requests.get(SERVER, headers=AGENT, timeout=10)
+            reply.raise_for_status()
+            answer = reply.json()
+            self.server_known = True
+            fine = answer["code"] == 1 or answer["status"] == "Good"
+            self.server_down = answer["code"] == 0
+            self.server = "" if fine else str(answer["status"] or "Not available")
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            self.server = ""            # the status page failing says nothing about the game
+        if (self.server, self.server_known) != before:
+            self.version += 1
 
     def _load_players(self) -> None:
         now = time.time()
