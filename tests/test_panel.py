@@ -41,6 +41,8 @@ import load  # noqa: E402
 
 listen = core.Live.start
 core.Live.start = lambda self: None         # no network while clicking around
+ask_steam = core.Engine._load_players
+core.Engine._load_players = lambda self: None
 
 root = tk.Tk()
 root.geometry("+20+20")
@@ -101,6 +103,13 @@ engine.scan = scans.append
 click("press")
 assert len(scans) == 1 and scans[0].radius == 0
 
+# --- player count: hidden until known
+assert "PLAYING NOW" not in words()
+engine.players = 3082
+engine.version += 1
+settle(1.2)
+assert "PLAYING NOW" in words() and "3,082" in words()
+
 # --- made-up results
 now = time.time()
 alpha = core.Station(1, "Alpha Port", "Alpha", (1, 0, 0), 300)
@@ -112,15 +121,18 @@ engine.traffic = {
     "Beta": {"traffic": 5, "traders": 3, "ships": {"Type-9 Heavy": 2, "Panther Clipper Mk II": 1}, "security": "Low"},
     "Alpha": {"traffic": 4, "traders": 1, "ships": {}},
 }
-sections = core.build_sections([route], {"Beta": (2, 1, True)}, engine.traffic, {}, (0, 0, 0), 100)
+sections = core.build_sections([route], {"Beta": (2, True)}, engine.traffic, {}, (0, 0, 0), 100)
 sections["trade"] = core.distinct(sections["trade"], 20)
 engine.sections, engine.centre, engine.scanned_at, engine.scanned_range, engine.status = sections, (0, 0, 0), now, 0, ""
 live = engine.live
 live.connected, live.started = True, now - 400
-live.events.extend([(now - 300, "Sol", "a", True), (now - 90, "Sol", "b", True), (now - 5, "Beta", "c", False)])
+live.events.extend([(now - 300, "Sol", "a", False), (now - 90, "Sol", "b", False), (now - 60, "Sol", "b", True),
+                    (now - 5, "Beta", "c", False)])
 live.pos.update({"Sol": (0, 0, 0), "Beta": (9, 0, 0)})
 load.journal_entry("x", False, "Sol", None, {"event": "Location", "timestamp": "t", "StarPos": [0, 0, 0]}, {})
 settle(1.2)
+
+assert live.summary() == {"Sol": (2, True), "Beta": (1, False)}, "a docking is not another arrival"
 
 # --- every tab, opening and closing the first row
 expected = {"popular": "Beta", "all": "Shinrarta Dezhra", "trade": "Beta", "engineers": "Shinrarta Dezhra", "live": "Sol"}
@@ -200,6 +212,17 @@ for current in ({}, {"foreground": "nonsense"}, {"foreground": "black"}):
     colours.current = current
     panel.draw()
 print("settings, scan animation and colours ok")
+
+# --- a failed Steam lookup keeps a recent answer, drops an old one and never raises
+get, core.requests.get = core.requests.get, lambda *a, **k: (_ for _ in ()).throw(core.requests.ConnectionError())
+for age, left in ((60, 3082), (7200, None)):
+    engine.players, engine.players_at, engine.players_due = 3082, time.time() - age, 0
+    ask_steam(engine)
+    assert engine.players == left, (age, engine.players)
+core.requests.get = get
+engine.players_due = 0
+ask_steam(engine)
+print("steam:", f"{engine.players:,} playing" if engine.players else "not reachable from here")
 
 # --- the live feed is somebody else's server, so only report on it
 feed = core.Live()

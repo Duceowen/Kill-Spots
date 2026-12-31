@@ -5,8 +5,9 @@ Three sources, combined into the All, Popular, Trade, Engineers and Live section
   traffic  EDSM 24 h traffic, every ship type
   live     EDDN arrivals and dockings, kept in memory for two hours
 
-EDDN hides who each sender is. The scrambled IDs are only used to avoid counting
-one ship twice; they are never shown, saved or matched to a commander.
+EDDN hides who each sender is and scrambles the IDs afresh every 3 minutes, so ships can
+only be counted as they arrive, not followed or counted as different people. The IDs just
+catch one arrival being reported twice; they are never shown, saved or matched to a commander.
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from killspots_places import ENGINEERS, PLACES
 AGENT = {"User-Agent": "EDMC-KillSpots/1.0"}
 ARDENT = "https://api.ardent-insight.com/v2"
 EDSM = "https://www.edsm.net"
+STEAM = "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=359320"
 ORBITAL = {"Orbis", "Coriolis", "Ocellus", "AsteroidBase", "Dodec", "MegaShip"}
 SURFACE = {"CraterPort", "CraterOutpost", "SurfaceStation", "PlanetaryPort", "PlanetaryOutpost"}
 TRADE_SHIPS = {
@@ -43,6 +45,8 @@ LIVE_NOW = 900            # what the Live section calls recent
 REFRESH_FOR = 3600        # keep daily traffic fresh for this long after a scan
 TRAFFIC_TTL = 1800
 RETRY_AFTER = 300         # try a failed traffic lookup again after this long
+PLAYERS_EVERY = 600       # how often to ask Steam how many people are playing
+PLAYERS_KEEP = 1800       # stop showing the last answer when it gets this old
 EDSM_GAP = 1.0            # EDSM refuses more than about 10 quick requests in a row
 
 
@@ -93,8 +97,7 @@ class Spot:
     ships: dict = field(default_factory=dict)
     deaths: int | None = None
     security: str = ""
-    live: int = 0                   # different ships seen in the last hour
-    loopers: int = 0                # ships that docked here more than once
+    live: int = 0                   # arrivals in the last hour (Live section: last few minutes)
     pos: tuple = (0.0, 0.0, 0.0)
     seen: float = 0.0               # Live section only: when a ship last arrived
 
@@ -211,30 +214,29 @@ class Live:
             while self.events and self.events[0][0] < now - LIVE_KEEP:
                 self.events.popleft()
 
-    def summary(self, now: float | None = None) -> dict[str, tuple[int, int, bool]]:
-        """system -> (ships in the last hour, repeat dockers, anyone docked)"""
+    def summary(self, now: float | None = None) -> dict[str, tuple[int, bool]]:
+        """system -> (arrivals in the last hour, anyone docked)"""
         now = now or time.time()
-        seen, docks = defaultdict(set), defaultdict(lambda: defaultdict(int))
+        seen, docks = defaultdict(set), set()
         with self.lock:
             while self.events and self.events[0][0] < now - LIVE_KEEP:
                 self.events.popleft()
             for when, system, sender, docked in self.events:
-                if when > now - LIVE_RECENT:
-                    seen[system].add(sender)
                 if docked:
-                    docks[system][sender] += 1
+                    docks.add(system)
+                elif when > now - LIVE_RECENT:
+                    seen[system].add(sender)
             for system in set(self.pos) - {e[1] for e in self.events}:
                 del self.pos[system]
-        return {s: (len(seen.get(s, ())), sum(n > 1 for n in docks.get(s, {}).values()), s in docks)
-                for s in set(seen) | set(docks)}
+        return {s: (len(seen.get(s, ())), s in docks) for s in set(seen) | docks}
 
     def recent(self, now: float | None = None) -> list[tuple[str, int, float, tuple]]:
-        """(system, different ships, last arrival, position) for the last few minutes"""
+        """(system, arrivals, last arrival, position) for the last few minutes"""
         now = now or time.time()
         ships, last = defaultdict(set), {}
         with self.lock:
-            for when, system, sender, _ in self.events:
-                if when > now - LIVE_NOW:
+            for when, system, sender, docked in self.events:
+                if when > now - LIVE_NOW and not docked:
                     ships[system].add(sender)
                     last[system] = when
             found = [(s, len(ids), last[s], self.pos[s]) for s, ids in ships.items()]
@@ -320,7 +322,7 @@ def build_sections(routes: list[Route], live: dict, traffic: dict, positions: di
             best_route.setdefault(system, r)
     top = routes[0].per_hour if routes else 1
     names = set(list(best_route)[:40]) | set(traffic) | set(PLACES)
-    names |= {s for s, (n, _, docked) in live.items() if (docked and n or n > 1) and s in positions}
+    names |= {s for s, (n, docked) in live.items() if (docked and n or n > 1) and s in positions}
     busy, trade, engineers = [], [], []
     for name in names:
         route = best_route.get(name)
@@ -329,10 +331,10 @@ def build_sections(routes: list[Route], live: dict, traffic: dict, positions: di
             pos = route.a.pos if route.a.system == name else route.b.pos
         if pos is None or math.dist(pos, centre) > radius:
             continue
-        ships_now, loopers, _ = live.get(name, (0, 0, False))
+        ships_now, _ = live.get(name, (0, False))
         info = traffic.get(name, {})
         spot = Spot(name, route, info.get("traffic"), info.get("traders"), info.get("ships", {}),
-                    info.get("deaths"), info.get("security", ""), ships_now, loopers, pos)
+                    info.get("deaths"), info.get("security", ""), ships_now, pos)
         if spot.traffic or spot.live:
             busy.append(spot)
         if name in ENGINEERS:
@@ -385,6 +387,9 @@ class Engine:
         self.no_prices = False
         self.traffic: dict[str, dict] = {}
         self.traffic_due: dict[str, float] = {}
+        self.players: int | None = None         # in the game through Steam, None = not known
+        self.players_at = 0.0
+        self.players_due = 0.0
         self.stopping = threading.Event()
         self.wake = threading.Event()
         self.request: Settings | None = None
@@ -429,6 +434,7 @@ class Engine:
 
     def _run(self) -> None:
         while not self.stopping.is_set():
+            self._load_players()
             self.wake.wait(60)
             self.wake.clear()
             if self.stopping.is_set():
@@ -449,6 +455,20 @@ class Engine:
                 if cfg and not self.request:
                     self.busy = False
                     self.version += 1
+
+    def _load_players(self) -> None:
+        now = time.time()
+        if now < self.players_due:
+            return
+        self.players_due = now + PLAYERS_EVERY
+        try:
+            reply = requests.get(STEAM, headers=AGENT, timeout=10)
+            reply.raise_for_status()
+            self.players, self.players_at = int(reply.json()["response"]["player_count"]), now
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            if now > self.players_at + PLAYERS_KEEP:
+                self.players = None
+        self.version += 1
 
     def _scan(self, cfg: Settings) -> None:
         self._say("Checking prices...")
@@ -534,7 +554,7 @@ class Engine:
             if math.dist(pos, centre) <= radius:
                 info = self.traffic.get(system, {})
                 spots.append(Spot(system, None, info.get("traffic"), info.get("traders"), info.get("ships", {}),
-                                  info.get("deaths"), info.get("security", ""), ships, 0, pos, last))
+                                  info.get("deaths"), info.get("security", ""), ships, pos, last))
         return spots
 
     def _refresh(self) -> None:
@@ -564,6 +584,7 @@ class Engine:
                     pass
         self.sections = self._shown()
         self.version += 1
+
     def _load_traffic(self, names: list[str], quiet: bool = False) -> None:
         if not names:
             return

@@ -25,16 +25,18 @@ Press **SCAN**. The whole bubble takes about a minute and a half, smaller ranges
 | **Popular** | Busy systems, leaving out engineers | Ships today |
 | **Trade** | Both ends of the best paying trade loops | Traders today |
 | **Engineers** | Every engineer's system, on foot and Colonia included | Ships today |
-| **Live** | Where ships arrived in the last 15 minutes | Most ships, then most recent |
+| **Live** | Where ships arrived in the last 15 minutes | Most arrivals, then most recent |
 
 - **Click a system** to copy its name and open the details: security, what people are flying, ships lost today and, on the Trade tab, which station to watch and what they carry.
 - **Click the range** under the title to pick the whole bubble or 50 to 300 ly around you.
 - **Live** fills up while EDMC is open, so give it a few minutes. It needs no scan.
+- **Playing now** is how many people have the game open through Steam, updated every 10 minutes. Epic and Frontier's own launcher publish no count, so the real number is higher.
 - The trade filters, and a system to search around instead of yourself, are in **File > Settings > Kill Spots**.
 
 ## Good to know
 
-- **It counts ships, it does not follow people.** The live feed scrambles player IDs on purpose. The plugin only uses them to avoid counting a ship twice, and never shows or saves them.
+- **It counts ships, it does not follow people.** The live feed scrambles player IDs on purpose and changes them every 3 minutes. The plugin only uses them to catch the same arrival being reported twice, and never shows or saves them.
+- **"1 hour" and Live count arrivals, not different people.** Someone who leaves and comes back counts again.
 - **It cannot see Open, Solo or Private Group.** A busy system can still look empty to you.
 - **Counts run low.** Only players running tools like EDMC show up. Compare systems with each other rather than reading the numbers as totals.
 - **Not every system is checked.** It looks at engineers, a few known hubs, the best trade loops and wherever the live feed is busiest.
@@ -42,10 +44,10 @@ Press **SCAN**. The whole bubble takes about a minute and a half, smaller ranges
 
 ## What it sends
 
-A scan asks [Ardent](https://ardent-insight.com) for market prices around the system you are searching from (Sol for the whole bubble) and [EDSM](https://www.edsm.net) for traffic in the systems it is checking. The live feed only listens. Your commander name is never sent by this plugin.
+A scan asks [Ardent](https://ardent-insight.com) for market prices around the system you are searching from (Sol for the whole bubble) and [EDSM](https://www.edsm.net) for traffic in the systems it is checking. It also asks Steam how many people are playing. The live feed only listens. Your commander name is never sent by this plugin.
 
 ## Thanks
 
-Data comes from [Ardent Insight](https://ardent-insight.com), [EDSM](https://www.edsm.net) and [EDDN](https://github.com/EDCD/EDDN), and from every commander who shares theirs.
+Data comes from [Ardent Insight](https://ardent-insight.com), [EDSM](https://www.edsm.net), [EDDN](https://github.com/EDCD/EDDN) and Steam, and from every commander who shares theirs.
 
 Kill Spots is a fan project, not affiliated with or endorsed by Frontier Developments. MIT licensed.

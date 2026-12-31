@@ -53,8 +53,6 @@ def facts(spot: Spot, tab: str) -> list[tuple[str, str]]:
     if spot.ships:
         top = sorted(spot.ships.items(), key=lambda x: -x[1])[:4]
         out.append(("Flying", ", ".join(f"{n} {ship}" for ship, n in top)))
-    if spot.loopers:
-        out.append(("Came back", f"{spot.loopers} docked twice or more"))
     if spot.deaths:
         out.append(("Ships lost", f"{spot.deaths} today"))
     return out or [("Details", "Nothing more known yet")]
@@ -183,6 +181,7 @@ class Panel:
         y = self.draw_header()
         y = self.draw_tabs(y)
         y = self.draw_rows(y)
+        y = self.draw_players(y)
         if int(float(self.canvas["height"])) != round(y):
             self.canvas.configure(height=round(y))
 
@@ -360,6 +359,19 @@ class Panel:
         y += u * 0.3
         c.create_rectangle(0, top, max(2, u * 0.16), y, fill=self.accent, outline="")
         return y
+
+    def draw_players(self, y: float) -> float:
+        """Steam is the only launcher that publishes a count, so say that it is Steam's."""
+        c, u, w, players = self.canvas, self.u, self.width, self.engine.players
+        if players is None:
+            return y
+        c.create_line(0, y + 1, w, y + 1, fill=self.faint, width=max(1, u // 14))
+        mid, x = y + u * 0.75, w - u * 0.35
+        c.create_text(u * 0.35, mid, text="PLAYING NOW", font=self.f_head, fill=self.dim, anchor=tk.W)
+        c.create_text(x, mid, text="on Steam", font=self.f_small, fill=self.dim, anchor=tk.E)
+        x -= self.f_small.measure("on Steam") + u * 0.3
+        c.create_text(x, mid, text=f"{players:,}", font=self.f_bold, fill=self.fg, anchor=tk.E)
+        return y + u * 1.4
 
     # ------------------------------------------------------------- text
 
