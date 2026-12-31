@@ -40,7 +40,7 @@ def load_settings() -> Settings:
 
 def plugin_start3(plugin_dir: str) -> str:
     global engine
-    engine = Engine(logger)
+    engine = Engine(logger, config.app_dir_path / "killspots-saved.json")
     engine.start()
     return "Kill Spots"
 

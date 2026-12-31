@@ -13,14 +13,16 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import socket
 import threading
 import time
 import zlib
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field, replace
+from dataclasses import astuple, dataclass, field, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import quote
 
 import requests
@@ -44,6 +46,9 @@ LIVE_RECENT = 3600
 LIVE_NOW = 900            # what the Live section calls recent
 REFRESH_FOR = 3600        # keep daily traffic fresh for this long after a scan
 TRAFFIC_TTL = 1800
+PRICES_TTL = 1800         # a repeat scan with the same settings reuses prices this fresh
+SAVED_KEEP = 24 * 3600    # do not bring back a scan older than this after a restart
+SAVE_FORMAT = 1
 RETRY_AFTER = 300         # try a failed traffic lookup again after this long
 PLAYERS_EVERY = 600       # how often to ask Steam how many people are playing
 PLAYERS_KEEP = 1800       # stop showing the last answer when it gets this old
@@ -230,6 +235,19 @@ class Live:
                 del self.pos[system]
         return {s: (len(seen.get(s, ())), s in docks) for s in set(seen) | docks}
 
+    def dump(self) -> list:
+        """Arrivals to save, one per ship and system, with the sender IDs left out."""
+        with self.lock:
+            last = {(system, sender, docked): when for when, system, sender, docked in self.events}
+            return sorted([when, system, docked, self.pos[system]] for (system, _, docked), when in last.items())
+
+    def restore(self, saved: list, now: float) -> None:
+        with self.lock:
+            for i, (when, system, docked, pos) in enumerate(saved):
+                if now - LIVE_KEEP < when <= now:
+                    self.pos[system] = tuple(pos)
+                    self.events.append((when, system, f"saved {i}", docked))
+
     def recent(self, now: float | None = None) -> list[tuple[str, int, float, tuple]]:
         """(system, arrivals, last arrival, position) for the last few minutes"""
         now = now or time.time()
@@ -371,8 +389,13 @@ def distinct(spots: list[Spot], count: int) -> list[Spot]:
 class Engine:
     """Background worker. The window only reads `status`, `sections` and `version`."""
 
-    def __init__(self, log=None):
+    def __init__(self, log=None, store: Path | None = None):
         self.log = log
+        self.store = store              # file that keeps results through a restart or crash
+        self.store_lock = threading.Lock()
+        self.scan_saved: dict = {}      # the last finished scan, ready to write
+        self.prices_for: list = []      # settings the routes were worked out with
+        self.prices_at = 0.0
         self.live = Live()
         self.status = "Press Scan"
         self.busy = False
@@ -385,6 +408,7 @@ class Engine:
         self.radius = BUBBLE
         self.scanned_range: int | None = None       # as in Settings.radius, 0 = whole bubble
         self.no_prices = False
+        self.prices_complete = False
         self.traffic: dict[str, dict] = {}
         self.traffic_due: dict[str, float] = {}
         self.players: int | None = None         # in the game through Steam, None = not known
@@ -396,6 +420,7 @@ class Engine:
         self.thread = threading.Thread(target=self._run, name="KillSpots-worker", daemon=True)
 
     def start(self) -> None:
+        self._restore()
         self.live.start()
         self.thread.start()
 
@@ -404,6 +429,76 @@ class Engine:
         self.wake.set()
         self.live.stop()
         self.thread.join(3)
+        self._save()
+
+    def _save(self) -> None:
+        """Written beside the old file and then swapped in, so a crash cannot leave half a file."""
+        if not self.store:
+            return
+        with self.store_lock:
+            try:
+                data = {"format": SAVE_FORMAT, "saved": time.time(), "scan": self.scan_saved,
+                        "traffic": {n: dict(i) for n, i in dict(self.traffic).items()},
+                        "traffic_due": dict(self.traffic_due),
+                        "live": self.live.dump(), "live_started": self.live.started}
+                part = self.store.with_name(self.store.name + ".part")
+                with open(part, "w", encoding="utf-8") as file:
+                    json.dump(data, file)
+                    file.flush()
+                    os.fsync(file.fileno())
+                os.replace(part, self.store)
+            except (OSError, RuntimeError):
+                if self.log:
+                    self.log.warning("Kill Spots could not save its results", exc_info=True)
+
+    def _restore(self) -> None:
+        """Bring back the last scan. Anything wrong with the file just means starting empty."""
+        if not self.store or not self.store.exists():
+            return
+        now = time.time()
+        try:
+            data = json.loads(self.store.read_text(encoding="utf-8"))
+            if data["format"] != SAVE_FORMAT:
+                return
+            due = {n: float(t) for n, t in data["traffic_due"].items() if t <= now + TRAFFIC_TTL}
+            traffic = {n: dict(i) for n, i in data["traffic"].items() if due.get(n, 0) > now - SAVED_KEEP}
+            scan, routes = data["scan"], []
+            for a, b, out, back, ly, per_hour in scan.get("routes", ()):
+                a, b = (Station(m, n, s, tuple(p), ls) for m, n, s, p, ls in (a, b))
+                routes.append(Route(a, b, tuple(out), tuple(back), ly, per_hour))
+            self.traffic, self.traffic_due = traffic, due
+            self.live.restore(data["live"], now)
+            if now - LIVE_NOW < data["saved"] <= now:
+                self.live.started = data["live_started"]
+            if scan and now - SAVED_KEEP < scan["at"] <= now:
+                self.centre, self.radius, self.routes = tuple(scan["centre"]), scan["radius"], routes
+                self.scanned_at, self.scanned_range = scan["at"], scan["range"]
+                self.prices_for, self.prices_at = scan["prices_for"], scan["prices_at"]
+                self.scan_saved = scan
+                self.sections = self._shown()
+                self.status = ""
+                self.version += 1
+        except Exception:
+            self.traffic, self.traffic_due, self.routes, self.sections = {}, {}, [], {}
+            self.centre, self.scanned_at, self.scanned_range, self.scan_saved = None, 0.0, None, {}
+            self.prices_for, self.prices_at = [], 0.0
+            with self.live.lock:
+                self.live.events.clear()
+                self.live.pos.clear()
+            if self.log:
+                self.log.warning("Kill Spots could not read its saved results", exc_info=True)
+
+    def _keep_scan(self) -> None:
+        """Note the finished scan for saving. Only each system's best loop is ever shown."""
+        best, systems = [], set()
+        for r in self.routes:
+            if not {r.a.system, r.b.system} <= systems:
+                systems |= {r.a.system, r.b.system}
+                best.append(astuple(r))
+        self.scan_saved = {"at": self.scanned_at, "range": self.scanned_range, "centre": self.centre,
+                           "radius": self.radius, "routes": best, "prices_for": self.prices_for,
+                           "prices_at": self.prices_at}
+        self._save()
 
     def scan(self, cfg: Settings) -> None:
         if not self.busy:
@@ -455,6 +550,7 @@ class Engine:
                 if cfg and not self.request:
                     self.busy = False
                     self.version += 1
+                self._save()
 
     def _load_players(self) -> None:
         now = time.time()
@@ -481,13 +577,19 @@ class Engine:
         # Hubs and engineers are known up front, so load them while prices come in.
         early = threading.Thread(target=self._load_traffic, args=(self._stale(self._fixed()), True), daemon=True)
         early.start()
+        wanted = list(astuple(cfg))
         try:
-            self.routes = self._load_routes(cfg)
+            if wanted != self.prices_for or time.time() > self.prices_at + PRICES_TTL:
+                self.prices_for = []
+                self.routes = self._load_routes(cfg)
+                if self.prices_complete:
+                    self.prices_for, self.prices_at = wanted, time.time()
         finally:
             early.join()
         if self.stopping.is_set():
             return
         self.scanned_at, self.scanned_range = time.time(), chosen
+        self._keep_scan()
         self._say("Checking traffic...")
         self._refresh()
 
@@ -501,6 +603,7 @@ class Engine:
         # Ask for a day more; find_routes checks the exact age.
         days = math.ceil(cfg.price_hours / 24) + 1
         done, failed = 0, 0
+        self.prices_complete = False
         base = f"{ARDENT}/system/name/{quote(cfg.centre, safe='')}/commodity/name"
         common = {"maxDistance": cfg.radius, "maxDaysAgo": days, "fleetCarriers": "false"}
 
@@ -529,6 +632,7 @@ class Engine:
             return []
         self._say("Working out routes...")
         self.no_prices = failed > len(goods) / 2
+        self.prices_complete = not failed
         return find_routes(markets, cfg)
 
     def _build(self) -> dict[str, list[Spot]]:
@@ -608,6 +712,8 @@ class Engine:
                     "traffic": (seen.get("traffic") or {}).get("day"),
                     "security": security.get(name.lower(), "")}
                 self.traffic_due[name] = time.time() + TRAFFIC_TTL
+                if i % 10 == 0:
+                    self._save()        # so a crash during a scan does not waste it all
             except (requests.RequestException, ValueError, AttributeError):
                 self.traffic.pop(name, None)
                 self.traffic_due[name] = time.time() + RETRY_AFTER

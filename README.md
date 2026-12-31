@@ -17,7 +17,7 @@ Made on Windows with EDMC 6.1.2. The panel is also [tested on Linux](https://git
 
 ## Using it
 
-Press **SCAN**. The whole bubble takes about a minute and a half, smaller ranges are quicker.
+Press **SCAN**. The whole bubble takes about a minute and a half, smaller ranges are quicker. Scanning again within half an hour only takes a few seconds, as long as the range and trade filters are the same.
 
 | Tab | What it shows | Sorted by |
 |---|---|---|
@@ -31,6 +31,7 @@ Press **SCAN**. The whole bubble takes about a minute and a half, smaller ranges
 - **Click the range** under the title to pick the whole bubble or 50 to 300 ly around you.
 - **Live** fills up while EDMC is open, so give it a few minutes. It needs no scan.
 - **Playing now** is how many people have the game open through Steam, updated every 10 minutes. Epic and Frontier's own launcher publish no count, so the real number is higher.
+- **Closed or crashed?** The last scan is saved and comes back when EDMC starts, for up to a day. The line under the title says how old it is.
 - The trade filters, and a system to search around instead of yourself, are in **File > Settings > Kill Spots**.
 
 ## Good to know
@@ -45,6 +46,8 @@ Press **SCAN**. The whole bubble takes about a minute and a half, smaller ranges
 ## What it sends
 
 A scan asks [Ardent](https://ardent-insight.com) for market prices around the system you are searching from (Sol for the whole bubble) and [EDSM](https://www.edsm.net) for traffic in the systems it is checking. It also asks Steam how many people are playing. The live feed only listens. Your commander name is never sent by this plugin.
+
+Results are saved on your own computer only, as `killspots-saved.json` in EDMC's data folder. The file holds system names, counts and trade loops, with no player IDs. You can delete it at any time while EDMC is closed.
 
 ## Thanks
 

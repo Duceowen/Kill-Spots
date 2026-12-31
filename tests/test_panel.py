@@ -4,6 +4,7 @@
 """
 import subprocess
 import sys
+import tempfile
 import time
 import tkinter as tk
 import types
@@ -18,6 +19,7 @@ store = {}
 
 class Config:
     shutting_down = False
+    app_dir_path = Path(tempfile.mkdtemp())
     get_str = staticmethod(lambda key, default=None: store.get(key, default))
     get_int = staticmethod(lambda key, default=0: store.get(key, default))
     get_bool = staticmethod(lambda key, default=False: store.get(key, default))
@@ -223,6 +225,21 @@ core.requests.get = get
 engine.players_due = 0
 ask_steam(engine)
 print("steam:", f"{engine.players:,} playing" if engine.players else "not reachable from here")
+
+# --- results come back after a crash, and a damaged file is ignored
+engine.routes, engine.traffic_due = [route], dict.fromkeys(engine.traffic, now + 60)
+engine._keep_scan()
+again = core.Engine(store=engine.store)
+again._restore()
+assert again.sections == engine._shown() and again.sections["trade"], "the saved scan came back different"
+assert again.live.summary() == live.summary() and (again.scanned_at, again.scanned_range) == (now, 0)
+saved = engine.store.read_text(encoding="utf-8")
+for text in ("", saved[:len(saved) // 2], "[]", saved.replace('"routes": [[', '"routes": [["x", ')):
+    engine.store.write_text(text, encoding="utf-8")
+    broken = core.Engine(store=engine.store)
+    broken._restore()
+    assert not broken.sections and not broken.traffic and broken.centre is None and not broken.live.events
+print("saving ok")
 
 # --- the live feed is somebody else's server, so only report on it
 feed = core.Live()

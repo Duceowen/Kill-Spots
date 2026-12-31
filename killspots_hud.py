@@ -395,7 +395,7 @@ class Panel:
             text = "range changed, press Scan"
         else:
             ago = int((time.time() - e.scanned_at) / 60)
-            text = f"scanned {ago} min ago" if ago else "scanned just now"
+            text = f"scanned {ago // 60} h ago" if ago >= 60 else f"scanned {ago} min ago" if ago else "scanned just now"
         return text if e.live.connected else text + " (live feed offline)"
 
     def range_name(self) -> str:
