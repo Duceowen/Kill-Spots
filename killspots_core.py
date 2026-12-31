@@ -477,7 +477,9 @@ class Engine:
                  and (c["totalStock"] or 0) > 100_000 and (c["totalDemand"] or 0) > 100_000]
         goods.sort(key=lambda c: c["avgBuyPrice"] - c["avgSellPrice"])
         goods = goods[:COMMODITIES]
-        days = max(1, math.ceil(cfg.price_hours / 24))
+        # Ardent counts days by UTC date, so "1 day" is almost nothing just after midnight.
+        # Ask for a day more; find_routes checks the exact age.
+        days = math.ceil(cfg.price_hours / 24) + 1
         done, failed = 0, 0
         base = f"{ARDENT}/system/name/{quote(cfg.centre, safe='')}/commodity/name"
         common = {"maxDistance": cfg.radius, "maxDaysAgo": days, "fleetCarriers": "false"}
