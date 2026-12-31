@@ -371,8 +371,8 @@ class Panel:
 
         return [
             ("Live feed", "online" if e.live.connected else "connecting", e.live.connected),
-            ("Game servers", e.server.lower() or ("online" if e.server_known else "checking"),
-             e.server_known and not e.server),
+            ("Game servers", e.server.lower() or ("recovering" if e.back_at else "online" if e.server_known else "checking"),
+             e.server_known and not e.server and not e.back_at),
             ("Last scan", self.age() if e.scanned_at else "none saved", bool(e.scanned_at)),
             ("Market prices", stage(prices, True), prices >= 1),
             ("Ship traffic", stage(traffic, prices >= 1), traffic >= 1),
@@ -425,24 +425,31 @@ class Panel:
         return y
 
     def draw_server(self, y: float) -> float:
-        """Big banner, only there while Frontier reports a problem."""
+        """Big banner, only there while Frontier reports a problem or just after an outage."""
         c, u, w, e = self.canvas, self.u, self.width, self.engine
         self.wheel = None
-        if not e.server:
+        if not e.server and not e.back_at:
             return y
-        tall = u * (4.6 if e.server_down else 3.0)
+        down = e.server and e.server_down
+        tall = u * (4.6 if down else 3.0)
         c.create_rectangle(0, y, w, y + tall, fill=self.accent, outline="")
-        if e.server_down:
+        if down:
             self.wheel = (u * 2.7, y + u * 2.15)
             self.draw_hamster()
             left = u * 5.2
             lines = [("SERVERS DOWN", self.f_banner, 1.2), ("Replacing hamster...", self.f_bold, 2.55),
                      (f"{e.server}. Nobody to hunt.", self.f_small, 3.6)]
+        elif not e.server:
+            left, usual, pilots = u * 0.5, e.usual_pilots(), e.live.pilots()
+            counted = usual and pilots is not None
+            lines = [("SERVERS RECOVERING", self.f_banner, 1.05),
+                     (f"Logins may fail. {pilots:,} of about {usual:,} pilots back." if counted
+                      else "Logins may still fail for a while.", self.f_small, 2.3)]
         else:
             left = u * 0.5
             lines = [("SERVER TROUBLE", self.f_banner, 1.05), (e.server, self.f_body, 2.3)]
-        for text, font, down in lines:
-            c.create_text((left + w) / 2, y + u * down, text=self.fit(text, font, w - left - u * 0.4), font=font,
+        for text, font, drop in lines:
+            c.create_text((left + w) / 2, y + u * drop, text=self.fit(text, font, w - left - u * 0.4), font=font,
                           fill=self.bg)
         return y + tall + u * 0.2
 

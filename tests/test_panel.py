@@ -258,6 +258,51 @@ for answer in ({"status": "Good", "message": "", "code": 1}, {"odd": 1}, None):
     frontier(answer)
     assert engine.server == "" and "SERVERS DOWN" not in words(), answer
 live.events = kept
+
+# --- after an outage: recovering until the pilots are back, whatever the status page says
+good, bad, heard = {"status": "Good", "code": 1}, {"status": "Maintenance", "code": 0}, live.pilots
+engine.server_down, engine.back_at, engine.heard_before = False, 0.0, type(engine.heard_before)()
+engine.version += 1
+frontier(good)
+assert not engine.back_at and "SERVERS RECOVERING" not in words(), "there was no outage"
+start = time.time()
+for ago, pilots in ((4000, 900), (1500, 100), (600, 104), (60, 30)):       # the drop comes before the page says so
+    live.pilots = lambda now=None, n=pilots: n
+    engine._watch_recovery(start - ago)
+assert engine.usual_pilots() == 104, "only the last half hour counts"
+frontier(bad)
+engine._watch_recovery()
+assert engine.usual_pilots() == 104 and "SERVERS DOWN" in words() and "SERVERS RECOVERING" not in words()
+frontier(None)
+assert not engine.back_at, "the page not answering does not mean the servers are back"
+live.pilots = lambda now=None: 28
+frontier(good)
+engine._watch_recovery()
+settle(1.2)
+assert "SERVERS RECOVERING" in words() and "Logins may fail. 28 of about 104 pilots back." in words(), words()
+assert ("Game servers", "recovering", False) in panel.checks()
+picture("recovering")
+frontier(bad)
+assert not engine.back_at and "SERVERS DOWN" in words(), "down again"
+frontier(good)
+live.pilots = lambda now=None: 70
+engine._watch_recovery()
+settle(1.2)
+assert not engine.back_at and "SERVERS RECOVERING" not in words(), "enough pilots are back"
+for usual, pilots, wait in ((104, 5, core.RECOVER_MOST), (104, None, core.RECOVER_BLIND), (3, 5, core.RECOVER_BLIND)):
+    engine.heard_before = type(engine.heard_before)([(start, usual)])
+    live.pilots = lambda now=None, n=pilots: n
+    engine.back_at = start
+    engine._watch_recovery(start + wait - 5)
+    assert engine.back_at, "too early"
+    if usual == 3 or pilots is None:
+        settle(1.2)
+        panel.draw()
+        assert "Logins may still fail for a while." in words()
+    engine._watch_recovery(start + wait + 5)
+    assert not engine.back_at, "it must not wait forever"
+live.pilots = heard
+print("recovery ok")
 engine.server_due = 0
 ask_frontier(engine)
 print("game servers:", engine.server or "nothing wrong reported")

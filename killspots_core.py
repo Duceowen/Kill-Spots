@@ -54,6 +54,12 @@ SENDER = re.compile(rb'"uploaderID"\s*:\s*"([^"]+)"')
 RETRY_AFTER = 300         # try a failed traffic lookup again after this long
 SERVER = "https://ed-server-status.orerve.net/"       # Frontier's own status page
 SERVER_EVERY = 120
+# The status page says "Good" before everybody can log in, so after an outage wait for the pilots to return.
+USUAL_FOR = 1800          # the usual number of pilots is the most heard in this long before an outage
+USUAL_LEAST = 10          # too few to compare with
+BACK_SHARE = 0.6          # recovered when this much of the usual number is heard again
+RECOVER_MOST = 3600       # stop waiting for them after this long
+RECOVER_BLIND = 900       # the same when there is nothing to compare with
 PLAYERS_EVERY = 600       # how often to ask Steam how many people are playing
 PLAYERS_KEEP = 1800       # stop showing the last answer when it gets this old
 EDSM_GAP = 1.0            # EDSM refuses more than about 10 quick requests in a row
@@ -449,6 +455,8 @@ class Engine:
         self.server_down = False
         self.server_known = False       # has the status page answered yet
         self.server_due = 0.0
+        self.back_at = 0.0              # when the servers came back, 0 = no outage or long recovered
+        self.heard_before: deque = deque()      # (time, pilots) while all was well
         self.players: int | None = None         # in the game through Steam, None = not known
         self.players_at = 0.0
         self.players_due = 0.0
@@ -568,6 +576,7 @@ class Engine:
     def _run(self) -> None:
         while not self.stopping.is_set():
             self._load_server()
+            self._watch_recovery()
             self._load_players()
             self.wake.wait(60)
             self.wake.clear()
@@ -593,7 +602,7 @@ class Engine:
 
     def _load_server(self) -> None:
         """Frontier answers {"status": "Good", "code": 1} or {"status": "Maintenance", "code": 0}."""
-        now, before = time.time(), (self.server, self.server_known)
+        now, before = time.time(), (self.server, self.server_known, self.back_at)
         if now < self.server_due:
             return
         self.server_due = now + SERVER_EVERY
@@ -603,12 +612,39 @@ class Engine:
             answer = reply.json()
             self.server_known = True
             fine = answer["code"] == 1 or answer["status"] == "Good"
-            self.server_down = answer["code"] == 0
+            was_down, self.server_down = self.server_down, answer["code"] == 0
+            if self.server_down:
+                self.back_at = 0.0
+            elif was_down:
+                self.back_at = now
             self.server = "" if fine else str(answer["status"] or "Not available")
         except (requests.RequestException, ValueError, KeyError, TypeError):
             self.server = ""            # the status page failing says nothing about the game
-        if (self.server, self.server_known) != before:
+        if (self.server, self.server_known, self.back_at) != before:
             self.version += 1
+
+    def usual_pilots(self) -> int | None:
+        """How many pilots were heard before the outage, None if that is not known."""
+        most = max((n for _, n in list(self.heard_before)), default=0)
+        return most if most >= USUAL_LEAST else None
+
+    def _watch_recovery(self, now: float | None = None) -> None:
+        """Remember how busy it normally is, and after an outage see when it is that busy again."""
+        now, pilots = now or time.time(), self.live.pilots(now)
+        if self.back_at:
+            usual, waited = self.usual_pilots(), now - self.back_at
+            if usual and pilots is not None:
+                over = pilots >= usual * BACK_SHARE or waited > RECOVER_MOST
+            else:
+                over = waited > RECOVER_BLIND
+            if over:
+                self.back_at = 0.0
+                self.heard_before.clear()
+                self.version += 1
+        elif not self.server and not self.server_down and pilots is not None:
+            self.heard_before.append((now, pilots))
+            while self.heard_before[0][0] < now - USUAL_FOR:
+                self.heard_before.popleft()
 
     def _load_players(self) -> None:
         now = time.time()

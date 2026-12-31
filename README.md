@@ -41,7 +41,7 @@ It scans by itself when EDMC starts, unless the last scan is less than half an h
 - **Click the range** under the title to pick the whole bubble or 50 to 300 ly around you.
 - **Live** fills up while EDMC is open, so give it a few minutes. It needs no scan.
 - **On Steam Launcher** is how many people have the game open through Steam, updated every 10 minutes. That includes anyone sitting at the menu, so it does not drop to zero when the servers are down. Epic and Frontier's own launcher publish no count, so the real number is higher.
-- **Servers down?** The whole panel goes gloomy, with a big banner, a sad face and a hamster that did its best, until Frontier says the game is back. It checks every 2 minutes.
+- **Servers down?** The whole panel goes gloomy, with a big banner, a sad face and a hamster that did its best, until Frontier says the game is back. It checks every 2 minutes. After that it says **Servers recovering** until most pilots are flying again, because logins often still fail for a while.
 - **Pilots heard live** is how many different pilots the live feed hears in a minute, from every launcher. These people are really in the game, but it only hears those running tools like EDMC, so it is far below the true number. It appears a minute or two after EDMC starts.
 - **Closed or crashed?** The last scan is saved and comes back when EDMC starts, for up to a day. The line under the title says how old it is.
 - The trade filters, and a system to search around instead of yourself, are in **File > Settings > Kill Spots**.
