@@ -247,8 +247,18 @@ def test_check_is_silent_and_asks_first():
 
 def test_live_github_release():
     plugin = tempfile.mkdtemp()
-    latest = updater.find_update("0.0.1", plugin)
-    assert latest, "GitHub should report a Kill Spots release newer than 0.0.1"
+    latest = None
+    last_error = None
+    for attempt in range(3):
+        try:
+            latest = updater.find_update("0.0.1", plugin)
+            if latest:
+                break
+            updater._get_json(updater.LATEST_URL, 10)
+        except Exception as error:
+            last_error = error
+        time.sleep(2)
+    assert latest, f"GitHub should report a Kill Spots release newer than 0.0.1 ({last_error})"
     assert latest.download_url.startswith("https://")
     assert "Kill-Spots.zip" in latest.download_url or latest.download_url.endswith(".zip")
     current = updater.find_update("1.4.0", plugin)
