@@ -12,6 +12,7 @@ from theme import theme
 
 from killspots_core import BUBBLE, LIVE_NOW, PRICES_TTL, Engine, Settings, Spot
 from killspots_places import ENGINEERS
+from killspots_windows import popup_menu
 
 ROWS = 5
 BOOT = 3.5                  # seconds the startup screen stays up
@@ -604,7 +605,7 @@ class Panel:
         if action[0] == "tab":
             self.show(action[1])
         elif action[0] == "range":
-            self.range_menu().tk_popup(event.x_root, event.y_root)
+            popup_menu(self.range_menu(), event.x_root, event.y_root, self.canvas)
         elif action[0] == "row":
             self.pick(action[1])
         else:
