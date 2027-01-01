@@ -11,6 +11,7 @@ from config import appname, config
 
 from killspots_core import Engine, Settings
 from killspots_hud import RANGES, WHOLE, Panel, Where
+from killspots_windows import keep_combobox_in_front, keep_menu_in_front
 
 plugin_name = os.path.basename(os.path.dirname(__file__))
 logger = logging.getLogger(f"{appname}.{plugin_name}")
@@ -72,15 +73,20 @@ def plugin_prefs(parent, cmdr, is_beta):
     prefs["centre"] = tk.StringVar(value=cfg.centre)
     prefs["area"] = tk.StringVar(value=str(cfg.radius or WHOLE))
     nb.Label(frame, text="Look within (ly)").grid(row=0, column=0, padx=10, pady=3, sticky=tk.W)
-    ttk.Combobox(frame, textvariable=prefs["area"], values=AREAS, state="readonly", width=14).grid(
-        row=0, column=1, padx=10, pady=3, sticky=tk.W)
+    area = ttk.Combobox(frame, textvariable=prefs["area"], values=AREAS, state="readonly", width=14)
+    area.grid(row=0, column=1, padx=10, pady=3, sticky=tk.W)
+    keep_combobox_in_front(area)
     nb.Label(frame, text="Near system (blank = where I am, not used for the whole bubble)").grid(row=1, column=0, padx=10, pady=3, sticky=tk.W)
-    nb.EntryMenu(frame, textvariable=prefs["centre"]).grid(row=1, column=1, padx=10, pady=3, sticky=tk.W)
+    centre = nb.EntryMenu(frame, textvariable=prefs["centre"])
+    centre.grid(row=1, column=1, padx=10, pady=3, sticky=tk.W)
+    if getattr(centre, "menu", None) is not None:
+        keep_menu_in_front(centre, centre.menu)
     for i, (key, label, choices) in enumerate(FIELDS, 2):
         prefs[key] = tk.StringVar(value=str(getattr(cfg, key)))
         nb.Label(frame, text=label).grid(row=i, column=0, padx=10, pady=3, sticky=tk.W)
-        ttk.Combobox(frame, textvariable=prefs[key], values=choices, state="readonly", width=10).grid(
-            row=i, column=1, padx=10, pady=3, sticky=tk.W)
+        combo = ttk.Combobox(frame, textvariable=prefs[key], values=choices, state="readonly", width=10)
+        combo.grid(row=i, column=1, padx=10, pady=3, sticky=tk.W)
+        keep_combobox_in_front(combo)
     prefs["surface"] = tk.BooleanVar(value=cfg.surface)
     nb.Checkbutton(frame, text="Use surface stations", variable=prefs["surface"]).grid(
         row=len(FIELDS) + 2, column=0, columnspan=2, padx=10, pady=3, sticky=tk.W)
