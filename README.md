@@ -21,6 +21,8 @@ A PvP hunting plugin for [Elite Dangerous Market Connector](https://github.com/E
 3. Unzip it there, so you end up with `plugins/KillSpots/load.py`.
 4. Restart EDMC.
 
+After that, Kill Spots looks for a newer release when EDMC starts. If one is there, it shows the notes and asks before installing. Saying no leaves this version alone. After a successful install it asks EDMC to close so the new files can load.
+
 Made on Windows with EDMC 6.1.2. The panel is also [tested on Linux](https://github.com/Duceowen/Kill-Spots/actions/workflows/linux.yml) with every change, though not yet inside a full Linux EDMC. There is nothing else to install.
 
 Want everything at once? Get the **[EDMC Megapack](https://github.com/Duceowen/EDMC-Megapack)**: this plugin and four more in one download.
@@ -61,7 +63,7 @@ It scans by itself when EDMC starts, unless the last scan is less than half an h
 <details>
 <summary><b>What it sends</b></summary>
 
-A scan asks [Ardent](https://ardent-insight.com) for market prices around the system you are searching from (Sol for the whole bubble) and [EDSM](https://www.edsm.net) for traffic in the systems it is checking. It also asks Steam how many people are playing and Frontier's status page whether the game servers are up. The live feed only listens. Your commander name is never sent by this plugin.
+A scan asks [Ardent](https://ardent-insight.com) for market prices around the system you are searching from (Sol for the whole bubble) and [EDSM](https://www.edsm.net) for traffic in the systems it is checking. It also asks Steam how many people are playing and Frontier's status page whether the game servers are up. When EDMC starts it asks GitHub for the latest Kill Spots release. The live feed only listens. Your commander name is never sent by this plugin.
 
 Results are saved on your own computer only, as `killspots-saved.json` in EDMC's data folder. The file holds system names, counts and trade loops, with no player IDs. You can delete it at any time while EDMC is closed.
 

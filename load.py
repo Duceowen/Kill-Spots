@@ -13,7 +13,11 @@ from killspots_core import Engine, Settings
 from killspots_hud import RANGES, WHOLE, Panel, Where
 from killspots_windows import keep_combobox_in_front, keep_menu_in_front
 
+__version__ = "1.5.0"
+VERSION = __version__
+
 plugin_name = os.path.basename(os.path.dirname(__file__))
+PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 logger = logging.getLogger(f"{appname}.{plugin_name}")
 
 AREAS = (WHOLE, *RANGES)
@@ -54,6 +58,11 @@ def plugin_stop() -> None:
 def plugin_app(parent: tk.Misc) -> tk.Frame:
     global panel
     panel = Panel(parent, engine, load_settings)
+    try:
+        import killspots_updater
+        killspots_updater.check_for_update(panel.frame, __version__, PLUGIN_DIR)
+    except Exception:
+        logger.debug("Kill Spots update check skipped", exc_info=True)
     return panel.frame
 
 

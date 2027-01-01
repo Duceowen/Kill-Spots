@@ -29,6 +29,8 @@ jobs:
           pip install -q requests pillow
       - name: Check window stacking
         run: xvfb-run -a python tests/test_windows.py
+      - name: Check the updater
+        run: xvfb-run -a python tests/test_updater.py
       - name: Open the panel and click through it
         run: xvfb-run -a -s "-screen 0 1280x800x24" python tests/test_panel.py shots
       - uses: actions/upload-artifact@v4
