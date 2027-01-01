@@ -13,7 +13,7 @@ from killspots_core import Engine, Settings
 from killspots_hud import RANGES, WHOLE, Panel, Where
 from killspots_windows import keep_combobox_in_front, keep_menu_in_front
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 VERSION = __version__
 
 plugin_name = os.path.basename(os.path.dirname(__file__))

@@ -261,9 +261,10 @@ def test_live_github_release():
     assert latest, f"GitHub should report a Kill Spots release newer than 0.0.1 ({last_error})"
     assert latest.download_url.startswith("https://")
     assert "Kill-Spots.zip" in latest.download_url or latest.download_url.endswith(".zip")
-    current = updater.find_update("1.4.0", plugin)
-    # This tree is still 1.4.0 until the next release is published.
-    if latest.version == "1.4.0" or not updater.is_newer(latest.version, "1.4.0"):
+    installed = Path(__file__).resolve().parent.parent.joinpath("load.py").read_text(encoding="utf-8")
+    version = next(line.split("=", 1)[1].strip().strip('"') for line in installed.splitlines() if line.startswith("__version__"))
+    current = updater.find_update(version, plugin)
+    if latest.version == version or not updater.is_newer(latest.version, version):
         assert current is None
     print("live GitHub:", latest.version, latest.download_url)
 
@@ -342,7 +343,7 @@ def test_update_prompt_stays_in_front():
 
 def test_plugin_app_starts_the_check():
     source = Path(__file__).resolve().parent.parent.joinpath("load.py").read_text(encoding="utf-8")
-    assert '__version__ = "1.4.0"' in source and "VERSION = __version__" in source
+    assert '__version__ = "1.5.0"' in source and "VERSION = __version__" in source
     assert "killspots_updater.check_for_update" in source
     print("plugin wiring ok")
 
