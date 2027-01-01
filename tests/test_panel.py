@@ -39,7 +39,10 @@ stand_in("myNotebook", Frame=ttk.Frame, Label=tk.Label, EntryMenu=ttk.Entry, Che
 
 import killspots_core as core  # noqa: E402
 import killspots_hud as hud  # noqa: E402
+import killspots_updater  # noqa: E402
 import load  # noqa: E402
+
+killspots_updater.check_for_update = lambda *args, **kwargs: None
 
 listen = core.Live.start
 core.Live.start = lambda self: None         # no network while clicking around
