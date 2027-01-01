@@ -274,6 +274,62 @@ def test_live_github_release():
     print("live zip extract ok")
 
 
+def _same_window(widget, other):
+    return str(widget) == str(other)
+
+
+def test_update_prompt_stays_in_front():
+    root = tk.Tk()
+    root.geometry("320x200+40+40")
+    panel = tk.Frame(root)
+    panel.pack()
+    root.update()
+
+    window = tk.Toplevel(panel)
+    window.withdraw()
+    updater.raise_window(window, updater.dialog_parent(panel), focus=True)
+    root.update()
+    assert _same_window(window.transient(), root)
+    assert not updater.window_is_topmost(window)
+
+    peer = tk.Toplevel(root)
+    peer.title("Salty")
+    peer.geometry("180x80+60+60")
+    peer.attributes("-topmost", True)
+    peer.lift()
+    root.update()
+    updater.raise_window(window, root)
+    root.update()
+    assert updater.stacking_needed(root, window)
+    assert updater.window_is_topmost(window), "prompt must join the always-on-top band when another window is topmost"
+
+    settings = tk.Toplevel(root)
+    settings.title("Settings")
+    settings.geometry("240x160+80+80")
+    settings.transient(root)
+    settings.deiconify()
+    settings.grab_set()
+    root.update()
+    assert updater.dialog_parent(panel) is settings
+    prompt = tk.Toplevel(settings)
+    prompt.withdraw()
+    owner = updater.raise_window(prompt, updater.dialog_parent(panel), focus=True)
+    root.update()
+    assert owner is settings
+    assert _same_window(prompt.transient(), settings)
+    prompt.grab_set()
+    updater.raise_window(prompt, focus=True)
+    assert prompt.transient() != prompt
+
+    prompt.destroy()
+    settings.grab_release()
+    settings.destroy()
+    peer.destroy()
+    window.destroy()
+    root.destroy()
+    print("update prompt stacking ok")
+
+
 def test_plugin_app_starts_the_check():
     source = Path(__file__).resolve().parent.parent.joinpath("load.py").read_text(encoding="utf-8")
     assert '__version__ = "1.4.0"' in source and "VERSION = __version__" in source
@@ -290,6 +346,7 @@ if __name__ == "__main__":
     test_rejects_bad_archives()
     test_rollback_on_failure()
     test_check_is_silent_and_asks_first()
+    test_update_prompt_stays_in_front()
     test_plugin_app_starts_the_check()
     test_live_github_release()
     print("ALL OK")

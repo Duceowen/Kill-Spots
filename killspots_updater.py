@@ -322,11 +322,172 @@ def _run_in_background(widget: tk.Misc, work, done, poll_ms: int = 200) -> None:
     widget.after(poll_ms, poll)
 
 
+def window_is_topmost(window: tk.Misc) -> bool:
+    try:
+        value = window.attributes("-topmost")
+    except (tk.TclError, AttributeError):
+        return False
+    if isinstance(value, str):
+        return value.lower() in ("1", "true", "yes")
+    return bool(value)
+
+
+def _iter_toplevels(widget: tk.Misc):
+    try:
+        root = widget._root()
+    except (tk.TclError, AttributeError):
+        return
+    stack = [root]
+    seen = set()
+    while stack:
+        current = stack.pop()
+        ident = str(current)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        try:
+            if current is root or isinstance(current, tk.Toplevel):
+                yield current
+            stack.extend(current.winfo_children())
+        except tk.TclError:
+            continue
+
+
+def stacking_needed(owner: tk.Misc | None, window: tk.Misc | None = None) -> bool:
+    """True when a child must join the always-on-top band to stay visible."""
+    try:
+        if owner is not None and window_is_topmost(owner.winfo_toplevel()):
+            return True
+    except tk.TclError:
+        pass
+    start = owner if owner is not None else window
+    if start is None:
+        return False
+    for top in _iter_toplevels(start):
+        if window is not None and top is window:
+            continue
+        try:
+            if top.winfo_viewable() and window_is_topmost(top):
+                return True
+        except tk.TclError:
+            continue
+    return False
+
+
+def dialog_parent(widget: tk.Misc, exclude: tk.Misc | None = None) -> tk.Misc:
+    """The window a dialog should sit on, including EDMC Settings while it holds the grab."""
+    try:
+        grab = widget.grab_current()
+        if grab is not None:
+            top = grab.winfo_toplevel()
+            if top is not exclude and top.winfo_viewable():
+                return top
+    except tk.TclError:
+        pass
+    try:
+        top = widget.winfo_toplevel()
+    except tk.TclError:
+        return widget
+    return widget if top is exclude else top
+
+
+def apply_stacking(window: tk.Misc, owner: tk.Misc | None = None) -> tk.Misc:
+    preferred = owner if owner is not None else window.master
+    owner = dialog_parent(preferred, exclude=window)
+    if owner is window:
+        owner = window.master.winfo_toplevel()
+        if owner is window:
+            owner = window.master
+    try:
+        window.transient(owner)
+    except tk.TclError:
+        pass
+    needed = stacking_needed(owner, window)
+    try:
+        mapped = bool(window.winfo_ismapped())
+        # Some window managers ignore -topmost after the window is already mapped.
+        if mapped and needed and not window_is_topmost(window):
+            window.withdraw()
+            window.attributes("-topmost", True)
+            window.deiconify()
+        else:
+            window.attributes("-topmost", needed)
+    except tk.TclError:
+        pass
+    window._killspots_owner = owner
+    return owner
+
+
+def raise_window(window: tk.Misc, owner: tk.Misc | None = None, focus: bool = False) -> tk.Misc:
+    owner = apply_stacking(window, owner or getattr(window, "_killspots_owner", None) or window.master)
+    try:
+        if not window.winfo_viewable():
+            window.deiconify()
+    except tk.TclError:
+        return owner
+    apply_stacking(window, owner)
+    try:
+        window.lift(owner)
+    except tk.TclError:
+        try:
+            window.lift()
+        except tk.TclError:
+            return owner
+    if focus:
+        try:
+            window.focus_force()
+        except tk.TclError:
+            try:
+                window.focus_set()
+            except tk.TclError:
+                pass
+    return owner
+
+
+def keep_window_in_front(window: tk.Misc, owner: tk.Misc | None = None) -> None:
+    if getattr(window, "_killspots_keep_front", False):
+        return
+    window._killspots_keep_front = True
+    owner = owner or getattr(window, "_killspots_owner", None)
+
+    def _raise(event=None):
+        if event is not None and getattr(event, "widget", window) is not window:
+            return
+        if getattr(window, "_killspots_raising", False):
+            return
+        try:
+            if window.winfo_exists() and window.winfo_viewable():
+                window._killspots_raising = True
+                try:
+                    raise_window(window, owner)
+                finally:
+                    window._killspots_raising = False
+        except tk.TclError:
+            pass
+
+    window.bind("<Map>", _raise, add="+")
+    window.bind("<FocusIn>", _raise, add="+")
+    jobs = [window.after_idle(_raise), window.after(120, _raise)]
+
+    def _cancel(event=None):
+        if event is not None and getattr(event, "widget", window) is not window:
+            return
+        for job in jobs:
+            try:
+                window.after_cancel(job)
+            except tk.TclError:
+                pass
+
+    window.bind("<Destroy>", _cancel, add="+")
+
+
 def _dialog(parent: tk.Misc, title: str, message: str, buttons: list[tuple[str, object]]) -> object:
-    window = tk.Toplevel(parent)
+    owner = dialog_parent(parent)
+    window = tk.Toplevel(owner)
+    window.withdraw()
     window.title(title)
     window.resizable(False, False)
-    window.transient(parent.winfo_toplevel())
+    window.transient(owner)
     result = [buttons[-1][1]]
 
     def close(value):
@@ -349,6 +510,9 @@ def _dialog(parent: tk.Misc, title: str, message: str, buttons: list[tuple[str, 
     window.protocol("WM_DELETE_WINDOW", lambda: close(buttons[-1][1]))
     window.bind("<Escape>", lambda _event: close(buttons[-1][1]))
     window.update_idletasks()
+    raise_window(window, owner, focus=True)
+    keep_window_in_front(window, owner)
+    window.wait_visibility()
     window.grab_set()
     window.focus_force()
     window.wait_window()
@@ -375,12 +539,15 @@ def _offer(parent: tk.Misc, update: Update, ask=None, tell=None, quit_app=None) 
     tell = _tell if tell is None else tell
     if not ask(parent, update):
         return
-    waiting = tk.Toplevel(parent)
+    owner = dialog_parent(parent)
+    waiting = tk.Toplevel(owner)
     waiting.title("Kill Spots")
     waiting.resizable(False, False)
-    waiting.transient(parent.winfo_toplevel())
+    waiting.transient(owner)
     ttk.Label(waiting, text="Downloading and installing update, please wait…", padding=16).pack()
     waiting.update_idletasks()
+    raise_window(waiting, owner, focus=True)
+    keep_window_in_front(waiting, owner)
 
     def installed(_result, error):
         try:
